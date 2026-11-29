@@ -33,7 +33,7 @@ def rates(t):
  return flat,branch
 def provider(u,du,nh,nhe,dt,tc):
  x,y,z,w=[J(a,b) for a,b in zip(u,du)]
- if not (0<x.v<1 and y.v>0 and z.v>0 and y.v+z.v<1 and w.v>0):raise ValueError('MATERIAL_DOMAIN')
+ if not (0<x.v<1 and y.v>=0 and z.v>=0 and y.v+z.v<1 and w.v>0):raise ValueError('MATERIAL_DOMAIN')
  ne=nh*x+nhe*(y+2*z);ion=nh*x+nhe*y+4*nhe*z;t=2*nh*w*EV/(3*KB*(nh+nhe+ne));f=4*nhe*z/ion
  rt,branch=rates(t);ci=rt[:3];rr=rt[3:6];dr=rt[6];ce=rt[7:10];rc=rt[10:13];dc=rt[13];ff=rt[14]
  absorbers=[nh*(1-x),nhe*(1-y-z),nhe*y];ions=[nh*x,nhe*y,nhe*z]

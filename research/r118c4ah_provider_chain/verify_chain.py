@@ -35,10 +35,13 @@ def main():
     if guard and (best is None or norm<best['vector_relative']):best=rat
    assert best is not None,(id,j,'NO_SMOOTH_STEP')
    row=dict(id=id,direction=j,primitive_primal_relative=float(pr),spectral_primal_relative=qpar.tolist(),source=vv[13:17].tolist(),source_derivative=source.tolist(),residual_derivative=(v-source).tolist(),stats=stats,best_step=best['eps'],best_relative=best['source_relative'],best_vector_relative=best['vector_relative'],ladder=ladder)
-   row['finite_source_pass']=bool(best['vector_relative']<=3e-5 and max(best['source_relative'])<=1e-4);rows.append(row)
+   row['zero_direction']=bool(np.all(v==0));row['finite_source_pass']=bool(best['vector_relative']<=3e-5 and max(best['source_relative'])<=1e-4);rows.append(row)
    arr[f'{id}_{j}_derivative']=der;arr[f'{id}_{j}_source_fd']=np.array(best['source_fd']);arr[f'{id}_{j}_stock_derivative']=dstock
-   if j<4:jacs.append(source/v[j]);jfd.append(np.array(best['source_fd'])/v[j])
+   if j<4 and v[j]!=0:jacs.append(source/v[j]);jfd.append(np.array(best['source_fd'])/v[j])
    print(id,j,'primitive',pr,'source',source,'best',best['eps'],best['source_relative'],'pass',row['finite_source_pass'],flush=True)
+  if len(jacs)!=4:
+   probes.append(dict(id=id,status='DEGENERATE_COORDINATE_DIRECTIONS',reason='two helium fractions are exactly zero; native directions preserve the physical boundary'))
+   continue
   J=np.eye(4)-np.array(jacs).T;Jfd=np.eye(4)-np.array(jfd).T
   # Matched correction on a fixed material residual, with physical scaling.
   rhs=np.array([1e-9*u[0],-1e-9*u[1],1e-9*u[2],1e-9*u[3]]);delta=np.linalg.solve(J,-rhs);deltafd=np.linalg.solve(Jfd,-rhs)
