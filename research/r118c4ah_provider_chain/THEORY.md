@@ -50,3 +50,7 @@ Proof: apply (1/V)d/dlambda to p_i t_i/V. The product derivative produces p_i(t_
 For any fixed kernel K_i, F(mu)=N sum p_i K_i has F'=N sum p'_i K_i and F''=N sum p''_i K_i. All native fixed-node number/energy/photo/heat/event channels are such linear kernels. For two nodes p is affine in mu, so p''=0 exactly, a nontrivial degeneracy check. V=0 is excluded because a fixed single node cannot vary its mean. Moving v_i, absorption cross sections or optical depths introduce additional terms and are outside this identity.
 
 A centered high-precision mean perturbation supplies an independent finite test of F''. A finite quadratic Taylor model is local; no uniform truncation bound is claimed from a finite sample. The theory establishes derivatives, not the size of a safe production Newton step.
+
+## 3. Physical boundary extension used after the actual capture
+
+C6 found y=z=0 at the first native evaluation. The displayed provider/EOS expressions contain no division by y or z; with x>0, e>0, I>0 and w>0 they have a smooth algebraic extension in these coordinates on each fixed temperature branch. Restricting that extension to boundary-preserving directions therefore gives the physical face derivative. The verified initial H/thermal/mixed directions keep y=z=0; its two scaled helium directions are identically zero. No full four-coordinate boundary Jacobian or two-sided physical variation into negative fractions is asserted. This is the explicit domain extension behind the C6 correction, while R3 preserves the original pre-capture contract.
