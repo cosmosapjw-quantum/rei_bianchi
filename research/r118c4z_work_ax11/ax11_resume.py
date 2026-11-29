@@ -29,7 +29,7 @@ def main():
   with (D/(c+'_native.log')).open('w') as f:rc=sp.run(cmd,env=os.environ|{'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','AX11_CACHE':'1','AX11_LAZY':'1'},stdout=f,stderr=sp.STDOUT,timeout=150).returncode
   z=json.loads((out/'segment_summary.json').read_text())
   assert rc==10 and z['checkpoint_saved'] and z['error']=='NONE' and z['finalization_error']=='NONE' and z['delta_counts']['accepted']==2048 and not z['scientific_endpoint_reached'],(rc,z)
-  assert z['start_counts']['accepted']==a['counts']['accepted'] and z['start_counts']['trials']==a['counts']['trials'] and z['start_counts']['rhs']==a['counts']['rhs_evaluations'],(z['start_counts'],a['counts'])
+  assert z['start_counts']['accepted']==a['counts']['accepted'] and z['start_counts']['trials']==a['counts']['trials'] and z['start_counts']['rhs_evaluations']==a['counts']['rhs_evaluations'],(z['start_counts'],a['counts'])
   assert sha(out/'source_identity.start.txt')==sha(out/'source_identity.end.txt')==a['source_sha']
   assert sha(out/'checkpoint.start.txt')==a['checkpoint_sha'] or sha(out/'input_checkpoint.txt')==a['checkpoint_sha']
   # Retain every byte of generated result; no raw data discarded.
