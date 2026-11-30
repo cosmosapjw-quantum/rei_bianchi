@@ -117,7 +117,7 @@ impl Driver {
             if native {
                 s=self.tentative(&s,end,&mut counter)?;
                 let(n,u)=self.photon_inventory(&s);let eos=s.gas.eos(self.n_h0_cm3/s.a.powi(3),self.n_he0_cm3/s.a.powi(3))?;
-                writeln!(st,"{case},{split},{name},{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{}",step+1,s.a,dt,s.gas.fractions[0],s.gas.fractions[1],s.gas.fractions[2],eos.temperature_k,n,u,nr*ne,counter).map_err(ioerr)?;
+                writeln!(st,"{case},{split},{name},{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{}",step+1,s.a,dt,s.gas.fractions[0],s.gas.fractions[1],s.gas.fractions[2],eos.temperature_k,n,u,nr*ne,counter).map_err(ioerr)?;
                 continue
             }
             let r1=self.c4aq_ratios(s.a,mid)?;let r2=self.c4aq_ratios(mid,end)?;let weights=self.c4aq_weights(mid)?;let rate=self.source.at_redshift(1./mid-1.)?.per_h_s;
@@ -147,7 +147,7 @@ impl Driver {
             let (dn,du,dg)=self.c4ar_compress(&mut l,bins,self.n_h0_cm3/end.powi(3))?;
             max_dn=max_dn.max(dn);max_du=max_du.max(du);max_dg=max_dg.max(dg);
             let(n,u,k)=l.inventory();let eos=s.gas.eos(self.n_h0_cm3/s.a.powi(3),self.n_he0_cm3/s.a.powi(3))?;
-            writeln!(st,"{case},{split},{name},{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{}",step+1,s.a,dt,s.gas.fractions[0],s.gas.fractions[1],s.gas.fractions[2],eos.temperature_k,n,u,k,counter).map_err(ioerr)?;
+            writeln!(st,"{case},{split},{name},{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{}",step+1,s.a,dt,s.gas.fractions[0],s.gas.fractions[1],s.gas.fractions[2],eos.temperature_k,n,u,k,counter).map_err(ioerr)?;
         }
         let(n,u,k)=if native{let(n,u)=self.photon_inventory(&s);(n,u,nr*ne)}else{l.inventory()};
         let (sn,su,bn,bu,pw,ev,au,heat)=if native{
