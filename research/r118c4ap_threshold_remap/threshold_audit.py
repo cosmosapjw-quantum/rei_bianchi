@@ -89,11 +89,14 @@ def main():
     q=native[(native['span']==span)&(native['split']==split)][0];assert q['a_end']==q0['a_end']
     v,lo,work=remap(E,N,rs);x=ns[(ns['span']==span)&(ns['split']==split)]['stock'].reshape(nr,ne)
     assert np.max(abs(v-x))<2e-14*max(float(N.max()),1e-300)
-    assert abs(lo[0]-q['boundary_number'])<1e-12*N0 and abs(lo[1]-q['boundary_energy'])<1e-12*U0 and abs(work-q['photon_work'])<1e-12*U0
+    # Native ledger increment is a difference of large cumulative counters.
+    # Match original per-node stock exactly; assess subtraction separately.
+    assert np.array_equal(v,x)
+    assert abs(lo[0]-q['boundary_number'])<5e-12*N0 and abs(lo[1]-q['boundary_energy'])<5e-12*U0 and abs(work-q['photon_work'])<5e-12*U0
     for lane,grid,start,ns0 in [('native',E,N,0)]+[('subcell',grids[k],init[k],k) for k in grids]:
      y,L,W=remap(grid,start,rs);num=float(y.sum());U=float(np.sum(y*grid));assert np.all(y>=0) and abs(num+L[0]-N0)<1e-12*N0 and abs(U+L[1]+W-U0)<1e-12*U0
      rate=float(np.sum(y*np.array([sigmap[a] for a in grid])))*fac
-     out.append(dict(span=span,split=split,lane=lane,first_interval_subdivisions=ns0,boundary_N=float(L[0]),boundary_U=float(L[1]),photon_work=float(W),rate_per_H_s=rate,reference_boundary_N=float(bl[0]),reference_rate_per_H_s=refRate*fac,boundary_error_per_H=float(L[0]-bl[0]),rate_relative_to_continuous=float((rate-refRate*fac)/max(refRate*fac,1e-300)),number_balance=float(num+L[0]-N0),energy_balance=float(U+L[1]+W-U0)))
+     out.append(dict(span=span,split=split,lane=lane,first_interval_subdivisions=ns0,boundary_N=float(L[0]),boundary_U=float(L[1]),photon_work=float(W),rate_per_H_s=rate,reference_boundary_N=float(bl[0]),reference_rate_per_H_s=refRate*fac,boundary_error_per_H=float(L[0]-bl[0]),rate_relative_to_continuous=float((rate-refRate*fac)/max(refRate*fac,1e-300)),number_balance=float(num+L[0]-N0),energy_balance=float(U+L[1]+W-U0),native_cumulative_subtraction_N=float(lo[0]-q['boundary_number']),native_cumulative_subtraction_U=float(lo[1]-q['boundary_energy'])))
    raw[case+f'_continuous_{span}_energy']=en;raw[case+f'_continuous_{span}_mass']=mass
   rows.append(dict(case=case,nr=nr,ne=ne,first_interval=E[:2].tolist(),initial_photons=N0,first_node_stock=float(N[:,0].sum()),first_pair_stock=float(N[:,:2].sum()),uniform_width_min=float(np.min(iv[:,2]-iv[:,1])),uniform_width_max=float(np.max(iv[:,2]-iv[:,1])),rows=out))
   raw[case+'_intervals']=iv

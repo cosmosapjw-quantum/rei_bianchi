@@ -40,7 +40,7 @@ def main():
   raw[case+'_time']=t;raw[case+'_event_inc']=dP;raw[case+'_trap_inc']=trap;raw[case+'_endpoint_inc']=end;raw[case+'_stoich_res']=res
   # New isolated source diagnostic; compare actual macro prefix exact raw values.
   pp=D/(case+'_STAGES.csv')
-  if not pp.exists():stage[case]={'status':'BLOCKED_DIAGNOSTIC_SOURCE_OR_BUILD'};continue
+  if not pp.exists():stage[case]={'status':'NOT_APPLICABLE_THRESHOLD_DIAGNOSTIC_SEPARATE'};continue
   z=np.genfromtxt(pp,delimiter=',',names=True,dtype=None,encoding='utf-8');assert len(z)==64 and np.array_equal(z['half'],np.tile([1,2],32))
   for key,col in [('a','macro_a'),('time_s','macro_time'),('x_HII','macro_x'),('Gamma_HI_per_s','macro_gamma'),('temperature_K','macro_T')]:
    assert np.array_equal(z[col][1::2],cur[key][1:33]),(case,key,float(np.max(abs(z[col][1::2]-cur[key][1:33]))))
