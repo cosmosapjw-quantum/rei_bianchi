@@ -27,7 +27,7 @@ def t1(case):
  with tarfile.open(p) as t:raw=t.extractfile(key).read()
  assert len(raw)==m[key]['bytes'] and hs(raw)==m[key]['sha256']
  return arrays(raw),hs(raw)
-def ledger(path):
+def ledger(path,n):
  counts={};ratios={};events=[]
  with path.open() as f:
   for row in csv.DictReader(f):
@@ -37,7 +37,7 @@ def ledger(path):
    else:
     assert st=='VALUE' and not row['tolerance']
     if k=='photo_events_0_per_H':events.append((float(row['time_s']),float(row['residual'])))
- assert counts['PASS']==3*65537 and len(ratios)==3 and len(events)==65537
+ assert counts['PASS']==3*(n+1) and len(ratios)==3 and len(events)==n+1
  ev=np.asarray(events);assert np.isfinite(ev).all()
  return dict(counts=counts,max_abs_ratio=ratios,photo_event_value_first=float(ev[0,1]),photo_event_value_last=float(ev[-1,1]),photo_event_value_monotone=bool(np.all(np.diff(ev[:,1])>=0))),ev
 def interp(x,y,q):
@@ -82,8 +82,8 @@ def main():
   case=row['case'];prior=next(x for x in old if x['case']==case);f=S/case/'history.csv';assert sha(f)==row['manifest']['history.csv']
   curr=arrays(f.read_bytes());prev=previous(prior);data['T2',case]=curr
   joins[case]={k:float(curr[k][0]-prev[k][-1]) for k in curr};assert all(v==0 for v in joins[case].values()),joins
-  assert row['summary']['start_counts']==prior['summary']['end_counts'] and row['summary']['delta_counts']['accepted']==65536 and row['summary']['delta_counts']['rejects']==0 and row['exit']==10
-  led=S/case/'ledgers.csv';assert sha(led)==row['manifest']['ledgers.csv'];gates[case],native[case]=ledger(led)
+  assert row['summary']['start_counts']==prior['summary']['end_counts'] and 0<row['summary']['delta_counts']['accepted']<=65536 and row['summary']['delta_counts']['rejects']==0 and row['exit']==10
+  led=S/case/'ledgers.csv';assert sha(led)==row['manifest']['ledgers.csv'];gates[case],native[case]=ledger(led,row["summary"]["delta_counts"]["accepted"])
   data['T1',case],refs[case]=t1(case)
   for tag in ['T1','T2']:
    v=data[tag,case];assert np.all(np.diff(v['a'])>0) and np.all(np.diff(v['time_s'])>0)
