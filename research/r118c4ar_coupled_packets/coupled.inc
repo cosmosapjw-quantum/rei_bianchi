@@ -1,0 +1,174 @@
+
+#[derive(Clone,Default)]
+struct C4aqLedger {
+    source_n:f64,source_u:f64,boundary_n:f64,boundary_u:f64,work:f64,
+    events:[f64;3],absorbed_u:f64,heat:f64,
+}
+struct C4aqLane {
+    name:String,sub:usize,exponential:bool,
+    source:AxbiSource,packets:Vec<Vec<(f64,f64)>>,
+    ledger:C4aqLedger,
+}
+impl C4aqLane {
+    fn inventory(&self)->(f64,f64,usize){
+        let(mut n,mut u,mut k)=(0.,0.,0);
+        for ray in &self.packets {for &(e,z) in ray {n+=z;u+=z*e;k+=1;}}
+        (n,u,k)
+    }
+    fn redshift(&mut self,ratios:&[f64]){
+        for (ray,r) in self.packets.iter_mut().zip(ratios){
+            for (e,n) in ray.iter_mut(){
+                let en=*e*r;self.ledger.work+=*n*(*e-en);*e=en;
+                if en<13.6 {self.ledger.boundary_n+=*n;self.ledger.boundary_u+=*n*en;*n=0.;}
+            }
+            ray.retain(|p|p.1>0.);
+        }
+    }
+    fn inject(&mut self,rate:f64,dt:f64,weights:&[f64]){
+        let sum=weights.iter().sum::<f64>();
+        for(k,w) in weights.iter().enumerate(){
+            for cell in &self.source.spectral_cells{
+                let n=rate*dt*cell.photon_fraction*w/sum;
+                self.packets[k].push((cell.energy_ev,n));
+                self.ledger.source_n+=n;self.ledger.source_u+=n*cell.energy_ev;
+            }
+        }
+    }
+    fn absorb(&mut self,dt:f64,abs:[f64;3])->Result<(),ForwardError>{
+        let p=AtomicProvider::reference();let c=HHeModel::controlled_fixture();
+        for ray in &mut self.packets{
+            for (e,n) in ray{
+                let sigma=[p.cross_section(Absorber::HI,*e)?,p.cross_section(Absorber::HeI,*e)?,p.cross_section(Absorber::HeII,*e)?];
+                let ka=std::array::from_fn::<f64,3,_>(|k|abs[k]*sigma[k]);
+                let opacity=ka.iter().sum::<f64>();let tau=dt*c.c_cm_s*opacity;
+                if opacity==0.{continue}
+                let (new,removed)=if self.exponential{(*n*(-tau).exp(),*n*(-(-tau).exp_m1()))}else{let q=*n/(1.+tau);(q,tau*q)};
+                for k in 0..3 {let v=removed*ka[k]/opacity;self.ledger.events[k]+=v;self.ledger.heat+=v*(*e-c.threshold_ev[k]);}
+                self.ledger.absorbed_u+=removed* *e;*n=new;
+            }
+        }
+        Ok(())
+    }
+    fn rate(&self,nh:f64)->Result<[f64;3],ForwardError>{
+        let p=AtomicProvider::reference();let c=HHeModel::controlled_fixture();let mut g=[0.;3];
+        for ray in &self.packets {for &(e,n) in ray{for (i,k) in [Absorber::HI,Absorber::HeI,Absorber::HeII].into_iter().enumerate(){g[i]+=c.c_cm_s*nh*p.cross_section(k,e)?*n;}}}
+        Ok(g)
+    }
+}
+impl Driver {
+    fn c4aq_ratios(&self,from:f64,to:f64)->Result<Vec<f64>,ForwardError>{
+        let g0=self.background.point_at_scale(from)?.geometry()?;let g1=self.background.point_at_scale(to)?.geometry()?;
+        (0..self.source.angular_cells.len()).map(|k|{let l=self.ray(k,from)?;let q=l.pullback(&g0,&g1)?;Ok(q.energy_ev/l.energy_ev)}).collect()
+    }
+    fn c4aq_weights(&self,a:f64)->Result<Vec<f64>,ForwardError>{
+        let gref=self.background.point_at_scale(1./21.)?.geometry()?;let current=self.background.point_at_scale(a)?.geometry()?;
+        self.source.angular_cells.iter().map(|cell|{
+            let ray=CharacteristicRay::new(1.,[(1.-cell.mu*cell.mu).sqrt(),0.,cell.mu],0.)?;
+            Ok(cell.count_fraction*ray.solid_angle_jacobian(&gref,&current)?)
+        }).collect()
+    }
+    fn c4ar_compress(&self,l:&mut C4aqLane,bins:usize,nh:f64)->Result<(f64,f64,f64),ForwardError>{
+        if bins==0{return Ok((0.,0.,0.));}
+        let (n0,u0,_)=l.inventory();let rate0=l.rate(nh)?;let cut=[13.6_f64,24.59,54.42,100.0];
+        for ray in &mut l.packets{
+            let mut tab=std::collections::BTreeMap::<(usize,usize),(f64,f64)>::new();
+            for &(e,n) in ray.iter(){
+                assert!(e>=cut[0]&&e<=cut[3]+1e-10&&n>=0.);
+                let g=if e<cut[1]{0}else if e<cut[2]{1}else{2};
+                let j=(((e/cut[g]).ln()/(cut[g+1]/cut[g]).ln()*bins as f64).floor().max(0.) as usize).min(bins-1);
+                let a=tab.entry((g,j)).or_insert((0.,0.));a.0+=n;a.1+=e*n;
+            }
+            ray.clear();
+            for ((g,_),(n,u)) in tab{
+                if n>0.{let e=u/n;
+                    assert!(e>=cut[g]-1e-12&&e<=cut[g+1]+1e-12);
+                    // Positive mean remains in its original opacity class; reject any true crossing.
+                    if (g>0&&e<cut[g])||(g<2&&e>=cut[g+1]){return Err(err("C4AR_COMPRESSION_THRESHOLD"))}
+                    ray.push((e,n));
+                }
+            }
+        }
+        let(n,u,_)=l.inventory();let rate=l.rate(nh)?;
+        let dn=(n-n0).abs()/n0.max(1e-300);let du=(u-u0).abs()/u0.max(1e-300);
+        assert!(dn<1e-12&&du<1e-12);
+        let dg=(0..3).map(|k|(rate[k]-rate0[k]).abs()/rate0[k].max(1e-300)).fold(0.,f64::max);
+        Ok((dn,du,dg))
+    }
+    fn c4ar_gas_map(&self,s:&mut DriverState,to:f64)->Result<(),ForwardError>{
+        let old_w=w_erg_per_h_to_ev(s.gas.w_erg_per_h)?;
+        s.gas=s.gas.adiabatic_to(s.a,to)?;
+        s.ledgers.thermal_work+=old_w-w_erg_per_h_to_ev(s.gas.w_erg_per_h)?;
+        s.a=to;let eos=s.gas.eos(self.n_h0_cm3/to.powi(3),self.n_he0_cm3/to.powi(3))?;
+        AxbiProvider.rates(eos.temperature_k)?;Ok(())
+    }
+    pub fn c4ar_run(&self,initial:&DriverState,case:&str,split:usize,sub:usize,bins:usize,native:bool,out:&mut impl Write,st:&mut impl Write)->Result<(),ForwardError>{
+        let timer=Instant::now();let span=64;let to=(initial.a*(initial.next_dln_a*span as f64).exp()).min(1./(1.+self.config.end_zbar));let ln=(to/initial.a).ln();
+        let mut s=initial.clone();let ne=self.energies.len();let nr=self.source.angular_cells.len();let(n0,u0)=self.photon_inventory(initial);
+        let mut counter=0;let source=AxbiSource::new(self.n_h0_cm3,self.config.escape_fraction,sub,self.config.n_mu)?;
+        let packets=(0..nr).map(|k|self.energies.iter().enumerate().filter_map(|(i,e)|{let n=s.photons[k*ne+i];if n>0.{Some((*e,n))}else{None}}).collect()).collect();
+        let name=if native{"native".to_string()}else if bins==0{format!("packet_{sub}")}else{format!("compressed_{sub}_{bins}")};
+        let mut l=C4aqLane{name:name.clone(),sub,exponential:false,source,packets,ledger:Default::default()};
+        let c=HHeModel::controlled_fixture();let provider=AtomicProvider::reference();let mut chem=self.clone();let mut max_dn=0_f64;let mut max_du=0_f64;let mut max_dg=0_f64;let mut max_stock_err=0_f64;let mut max_count=0;let mut nr_res=0_f64;
+        // Native checkpoint max residual is inherited; measure the diagnostic segment separately.
+        s.max_newton_residual=0.;
+        for step in 0..split{
+            let end=if step+1==split{to}else{initial.a*(ln*(step+1) as f64/split as f64).exp()};
+            let mid=(s.a*end).sqrt();let dt=self.background.point_at_scale(end)?.time_s-self.background.point_at_scale(s.a)?.time_s;
+            if native {
+                s=self.tentative(&s,end,&mut counter)?;
+                let(n,u)=self.photon_inventory(&s);let eos=s.gas.eos(self.n_h0_cm3/s.a.powi(3),self.n_he0_cm3/s.a.powi(3))?;
+                writeln!(st,"{case},{split},{name},{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{}",step+1,s.a,dt,s.gas.fractions[0],s.gas.fractions[1],s.gas.fractions[2],eos.temperature_k,n,u,nr*ne,counter).map_err(ioerr)?;
+                continue
+            }
+            let r1=self.c4aq_ratios(s.a,mid)?;let r2=self.c4aq_ratios(mid,end)?;let weights=self.c4aq_weights(mid)?;let rate=self.source.at_redshift(1./mid-1.)?.per_h_s;
+            l.redshift(&r1);self.c4ar_gas_map(&mut s,mid)?;l.inject(rate,dt,&weights);
+            // Flatten packets once per stage, exact native chemistry solver with a new energy/signature array.
+            chem.energies.clear();chem.signature.clear();s.photons.clear();
+            for ray in &l.packets{for &(e,n) in ray{
+                chem.energies.push(e);s.photons.push(n);
+                chem.signature.push([provider.cross_section(Absorber::HI,e)?,provider.cross_section(Absorber::HeI,e)?,provider.cross_section(Absorber::HeII,e)?]);
+            }}
+            let before=s.photons.clone();let before_ev=s.ledgers.photo_events;
+            chem.chemical_stage(&mut s,dt,&mut counter)?;
+            let nh=self.n_h0_cm3/mid.powi(3);let nhe=self.n_he0_cm3/mid.powi(3);let [x,y,z]=s.gas.fractions;let abs=[nh*(1.-x),nhe*(1.-y-z),nhe*y];let mut evs=[0.;3];let mut index=0;
+            for ray in &mut l.packets{for(e,n) in ray.iter_mut(){
+                let sig=chem.signature[index];let op=(0..3).map(|k|abs[k]*sig[k]).sum::<f64>();
+                let nn=before[index]/(1.+dt*c.c_cm_s*op);
+                assert_eq!(nn.to_bits(),s.photons[index].to_bits());
+                max_stock_err=max_stock_err.max((nn-s.photons[index]).abs());*n=nn;
+                for k in 0..3{
+                    let v=dt*c.c_cm_s*abs[k]*sig[k]*nn;evs[k]+=v;l.ledger.events[k]+=v;l.ledger.absorbed_u+=v* *e;l.ledger.heat+=v*(*e-c.threshold_ev[k]);
+                }
+                index+=1;
+            }}
+            for k in 0..3{nr_res=nr_res.max((evs[k]-(s.ledgers.photo_events[k]-before_ev[k])).abs());}
+            max_count=max_count.max(index);
+            l.redshift(&r2);self.c4ar_gas_map(&mut s,end)?;
+            let (dn,du,dg)=self.c4ar_compress(&mut l,bins,self.n_h0_cm3/end.powi(3))?;
+            max_dn=max_dn.max(dn);max_du=max_du.max(du);max_dg=max_dg.max(dg);
+            let(n,u,k)=l.inventory();let eos=s.gas.eos(self.n_h0_cm3/s.a.powi(3),self.n_he0_cm3/s.a.powi(3))?;
+            writeln!(st,"{case},{split},{name},{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{}",step+1,s.a,dt,s.gas.fractions[0],s.gas.fractions[1],s.gas.fractions[2],eos.temperature_k,n,u,k,counter).map_err(ioerr)?;
+        }
+        let(n,u,k)=if native{let(n,u)=self.photon_inventory(&s);(n,u,nr*ne)}else{l.inventory()};
+        let (sn,su,bn,bu,pw,ev,au,heat)=if native{
+            let ev=std::array::from_fn::<f64,3,_>(|k|s.ledgers.photo_events[k]-initial.ledgers.photo_events[k]);
+            (s.ledgers.source_n-initial.ledgers.source_n,s.ledgers.source_u-initial.ledgers.source_u,s.ledgers.boundary_n-initial.ledgers.boundary_n,s.ledgers.boundary_u-initial.ledgers.boundary_u,s.ledgers.photon_work-initial.ledgers.photon_work,ev,0.,0.)
+        }else{let a=&l.ledger;(a.source_n,a.source_u,a.boundary_n,a.boundary_u,a.work,a.events,a.absorbed_u,a.heat)};
+        let absorbed=s.ledgers.absorbed_n-initial.ledgers.absorbed_n;
+        let ev_native=std::array::from_fn::<f64,3,_>(|k|s.ledgers.photo_events[k]-initial.ledgers.photo_events[k]);
+        let ev_err=(0..3).map(|k|(ev[k]-ev_native[k]).abs()).fold(0.,f64::max);
+        let dthermal=w_erg_per_h_to_ev(s.gas.w_erg_per_h)?-w_erg_per_h_to_ev(initial.gas.w_erg_per_h)?;
+        let dbind=self.binding(&s.gas)-self.binding(&initial.gas);let esc=s.ledgers.escaped_u-initial.ledgers.escaped_u;let tw=s.ledgers.thermal_work-initial.ledgers.thermal_work;let cmb=s.ledgers.cmb_input-initial.ledgers.cmb_input;
+        let nd=n-n0+absorbed+bn-sn;let ed=dthermal+dbind+u-u0+esc+bu+tw+pw-su-cmb;
+        let phot_nd=n-n0+ev.iter().sum::<f64>()+bn-sn;let phot_ud=if native{0.}else{u-u0+au+bu+pw-su};
+        assert!(nd.abs()<1e-8*(n0+sn).max(1.));assert!(ed.abs()<1e-8*(u0+su).max(1.));
+        if !native{assert!(phot_nd.abs()<1e-9*(n0+sn));assert!(phot_ud.abs()<1e-9*(u0+su));assert!((au-heat-(0..3).map(|k|ev[k]*c.threshold_ev[k]).sum::<f64>()).abs()<1e-9*(u0+su));}
+        let nh=self.n_h0_cm3/s.a.powi(3);let eos=s.gas.eos(nh,self.n_he0_cm3/s.a.powi(3))?;let g=if native{
+            let mut g=[0.;3];for(j,n)in s.photons.iter().enumerate(){for k in 0..3{g[k]+=c.c_cm_s*nh*self.signature[j%ne][k]*n;}}g
+        }else{l.rate(nh)?};
+        let vals=[s.a,n0,u0,n,u,sn,su,bn,bu,pw,ev[0],ev[1],ev[2],au,heat,absorbed,dthermal,dbind,esc,tw,cmb,nd,ed,phot_nd,phot_ud,ev_err,nr_res,max_stock_err,max_dn,max_du,max_dg,s.max_newton_residual,s.gas.fractions[0],s.gas.fractions[1],s.gas.fractions[2],eos.temperature_k,g[0],g[1],g[2],timer.elapsed().as_secs_f64()];
+        write!(out,"{case},{split},{name},{sub},{bins},{k},{max_count},{counter}").map_err(ioerr)?;
+        for a in vals{write!(out,",{:.17e}",a).map_err(ioerr)?;}writeln!(out).map_err(ioerr)?;
+        Ok(())
+    }
+}
