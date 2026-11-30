@@ -68,6 +68,16 @@ fn eta_of(z: f64, z_emit: f64) -> f64 {
     ((1.0 + z_emit) / (1.0 + z)).ln()
 }
 
+/// R153: largest x_e of a recombination table. For a table that starts in the
+/// fully ionized plasma (REC `rec_early_history`, z_emit above helium
+/// recombination) this is the producer's 1 + 2 f_He; its difference from the
+/// continuation's 1 + 2 f_He measures the helium-abundance mismatch between the
+/// recombination and reionization owners (REC uses the 3.97153 He/H mass ratio,
+/// the AX08 cases 4).
+pub fn rec_plateau(rec: &[Knot]) -> f64 {
+    rec.iter().map(|k| k.xe).fold(f64::NEG_INFINITY, f64::max)
+}
+
 /// Merge the three owners. `rec` is in BASS format (first eta = 0, increasing);
 /// `rei` holds (z, x_e) pairs in any order on [z_low, z_high].
 pub fn merge(
@@ -277,6 +287,54 @@ mod tests {
         assert!(out.windows(2).all(|w| w[1].eta > w[0].eta));
         let bad = vec![Knot { eta: 0.1, xe: 0.1 }, Knot { eta: 0.2, xe: 0.1 }];
         assert!(merge(&bad, &rei, z_emit, cont(), 0.05).is_err());
+    }
+
+    /// R153: a table emitted in the fully ionized plasma (REC early Saha history)
+    /// keeps its knots above z_high bit for bit, on the clock of its own z_emit.
+    #[test]
+    fn early_emission_table_keeps_its_knots_and_reports_the_helium_mismatch() {
+        let z_emit: f64 = 1.0e5;
+        let rec_f_he: f64 = 0.081_884_162_234_217;
+        let full = 1.0 + 2.0 * rec_f_he;
+        // Fully ionized above z = 8000, then a smooth decline to 2e-4 at z = 20.
+        let zs: Vec<f64> = (0..=400)
+            .map(|k| (1.0 + z_emit) * (-(k as f64) * (1.0 + z_emit).ln() / 400.0).exp() - 1.0)
+            .collect();
+        let rec: Vec<Knot> = zs
+            .iter()
+            .enumerate()
+            .map(|(k, z)| Knot {
+                eta: if k == 0 { 0.0 } else { eta_of(*z, z_emit) },
+                xe: if *z > 8000.0 {
+                    full
+                } else {
+                    2e-4 + (full - 2e-4) * (z / 8000.0).powi(3)
+                },
+            })
+            .collect();
+        let rei: Vec<(f64, f64)> = (0..=16)
+            .map(|k| {
+                let z = 20.0 - k as f64;
+                (z, if z > 8.0 { 2e-4 } else { 1.0 + F_HE })
+            })
+            .collect();
+        let (out, report) = merge(&rec, &rei, z_emit, cont(), 0.05).unwrap();
+        let eta_high = eta_of(20.0, z_emit);
+        let kept: Vec<Knot> = rec.iter().copied().filter(|k| k.eta < eta_high).collect();
+        assert_eq!(report.rec_knots, kept.len());
+        assert_eq!(&out[..kept.len()], &kept[..]);
+        assert_eq!(out[kept.len()].eta, eta_high);
+        assert!((out.last().unwrap().eta - (1.0 + z_emit).ln()).abs() < 1e-14);
+        assert!((out.last().unwrap().xe - (1.0 + 2.0 * F_HE)).abs() < 1e-15);
+        assert!(out.windows(2).all(|w| w[1].eta > w[0].eta));
+        // The producers disagree on helium: the plateau exceeds the REI ceiling.
+        let gap = rec_plateau(&rec) - (1.0 + 2.0 * F_HE);
+        assert!((gap - 2.0 * (rec_f_he - F_HE)).abs() < 1e-15 && gap > 1.1e-3);
+        // The physical-tail merge enforces the caller's electron domain, so it
+        // needs the recombination owner's helium fraction for such a table.
+        let tail = vec![(4.0, 1.0 + F_HE), (0.0, 1.0 + F_HE)];
+        assert!(merge_with_physical_tail(&rec, &rei, &tail, z_emit, F_HE).is_err());
+        assert!(merge_with_physical_tail(&rec, &rei, &tail, z_emit, rec_f_he).is_ok());
     }
 
     #[test]

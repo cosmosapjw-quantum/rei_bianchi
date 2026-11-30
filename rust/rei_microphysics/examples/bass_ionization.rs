@@ -3,7 +3,11 @@
 //! continuation. Usage:
 //!   bass_ionization REC.tsv AX08.csv CASE [--z-emit 1100] [--z-heii 3.5]
 //!                   [--dz-heii 0.5] [--dz 0.01] [--physical-tail FILE.tsv] > merged.tsv 2> report.json
-use rei_microphysics::bass_ionization::{merge, merge_with_physical_tail, Continuation, Knot};
+//! R153: --f-he F sets the helium fraction of the recombination owner (default: the
+//! AX08 value); the report lists the table's largest x_e and its excess over 1 + 2 f_He.
+use rei_microphysics::bass_ionization::{
+    merge, merge_with_physical_tail, rec_plateau, Continuation, Knot,
+};
 use std::error::Error;
 use std::fs;
 
@@ -81,7 +85,7 @@ fn read_tail(path: &str) -> Result<Vec<(f64, f64)>> {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 3 || args.len() % 2 == 0 {
-        return Err("usage: bass_ionization REC.tsv AX08.csv CASE [--z-emit Z --z-heii Z --dz-heii DZ --dz DZ --physical-tail FILE.tsv]".into());
+        return Err("usage: bass_ionization REC.tsv AX08.csv CASE [--z-emit Z --f-he F --z-heii Z --dz-heii DZ --dz DZ --physical-tail FILE.tsv]".into());
     }
     let mut z_emit = 1100.0;
     let mut cont = Continuation {
@@ -100,9 +104,12 @@ fn main() -> Result<()> {
             continue;
         }
         let v: f64 = pair[1].parse()?;
-        placeholder_options |= pair[0] != "--z-emit";
+        placeholder_options |= pair[0] != "--z-emit" && pair[0] != "--f-he";
         match pair[0].as_str() {
             "--z-emit" => z_emit = v,
+            // R153: helium fraction of the recombination owner (the ceiling
+            // 1 + 2 f_He of the continuation and of the physical-tail domain).
+            "--f-he" => cont.f_he = v,
             "--z-heii" => cont.z_heii = v,
             "--dz-heii" => cont.dz_heii = v,
             "--dz" => dz = v,
@@ -115,7 +122,7 @@ fn main() -> Result<()> {
         return Err("physical-tail replaces the placeholder continuation options".into());
     }
     let (knots, report) = if let Some(path) = physical_tail {
-        merge_with_physical_tail(&rec, &rei, &read_tail(path)?, z_emit, F_HE)?
+        merge_with_physical_tail(&rec, &rei, &read_tail(path)?, z_emit, cont.f_he)?
     } else {
         merge(&rec, &rei, z_emit, cont, dz)?
     };
@@ -123,12 +130,14 @@ fn main() -> Result<()> {
     for k in &knots {
         println!("{:.17e}\t{:.17e}", k.eta, k.xe);
     }
+    let plateau = rec_plateau(&rec);
+    let excess = plateau - (1.0 + 2.0 * cont.f_he);
     if physical_tail.is_some() {
-        eprintln!("{{\"schema\":\"rei.bass_ionization.v2\",\"tail_owner\":\"caller_supplied_history\",\"z_below_low_is_conditional_placeholder\":false,\"z_high\":{},\"z_low\":{},\"jump_at_z_high\":{:e},\"rec_knots\":{},\"rei_knots\":{},\"physical_tail_knots\":{}}}",report.z_high,report.z_low,report.jump_at_z_high,report.rec_knots,report.rei_knots,report.continuation_knots);
+        eprintln!("{{\"schema\":\"rei.bass_ionization.v2\",\"tail_owner\":\"caller_supplied_history\",\"z_below_low_is_conditional_placeholder\":false,\"z_high\":{},\"z_low\":{},\"jump_at_z_high\":{:e},\"rec_knots\":{},\"rei_knots\":{},\"physical_tail_knots\":{},\"f_he\":{},\"rec_max_xe\":{:.17e},\"rec_max_minus_full\":{:e}}}",report.z_high,report.z_low,report.jump_at_z_high,report.rec_knots,report.rei_knots,report.continuation_knots,cont.f_he,plateau,excess);
         return Ok(());
     }
     eprintln!(
-        "{{\"schema\":\"rei.bass_ionization.v1\",\"case\":\"{}\",\"z_emit\":{},\"f_he\":{},\"z_heii\":{},\"dz_heii\":{},\"z_high\":{},\"z_low\":{},\"jump_at_z_high\":{:e},\"rec_knots\":{},\"rei_knots\":{},\"continuation_knots\":{},\"z_below_low_is_conditional_placeholder\":true}}",
+        "{{\"schema\":\"rei.bass_ionization.v1\",\"case\":\"{}\",\"z_emit\":{},\"f_he\":{},\"z_heii\":{},\"dz_heii\":{},\"z_high\":{},\"z_low\":{},\"jump_at_z_high\":{:e},\"rec_knots\":{},\"rei_knots\":{},\"continuation_knots\":{},\"z_below_low_is_conditional_placeholder\":true,\"rec_max_xe\":{:.17e},\"rec_max_minus_full\":{:e}}}",
         args[2],
         z_emit,
         cont.f_he,
@@ -139,7 +148,9 @@ fn main() -> Result<()> {
         report.jump_at_z_high,
         report.rec_knots,
         report.rei_knots,
-        report.continuation_knots
+        report.continuation_knots,
+        plateau,
+        excess
     );
     Ok(())
 }
