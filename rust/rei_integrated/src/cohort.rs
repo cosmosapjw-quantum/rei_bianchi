@@ -417,3 +417,165 @@ impl Model {
         Ok(())
     }
 }
+
+/// Common-state late-window experiment. Preparation is shared exactly within
+/// each case; no compression lane retains every positive packet in the window.
+pub fn run_matched_window(m: &Model, start: f64, end: f64, dir: &std::path::Path) -> Result<()> {
+    let mut s = m.initial_state()?;
+    s.n.clear();
+    let initial = w(s.gas)? + binding(s.gas);
+    let mut packets = Vec::new();
+    let target = |i: usize| A0 * ((A1 / A0).ln() * i as f64 / 4096.).exp();
+    for i in 1..=4096 {
+        let a = target(i).min(start);
+        let (q, p) = step(m, &s, &packets, a, 2).map_err(|e| format!("preparation {i}: {e}"))?;
+        s = q.state;
+        s.n.clear();
+        let pe = if a == start {
+            s.p
+        } else {
+            m.next(s.p, target(i + 1).min(start))?
+        };
+        let pm = if a == start {
+            s.p
+        } else {
+            m.next(s.p, (a * pe.a).sqrt())?
+        };
+        packets = compress(m, s.p, pm, pe, p, 128, 1e-8)?.0;
+        if i % 512 == 0 {
+            eprintln!("prepare i={i} a={} packets={}", s.p.a, packets.len());
+        }
+        if a == start {
+            break;
+        }
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut seed = std::io::BufWriter::new(
+        std::fs::File::create(dir.join("seed.csv")).map_err(|e| e.to_string())?,
+    );
+    writeln!(seed, "ray,q,N").map_err(|e| e.to_string())?;
+    for p in &packets {
+        writeln!(seed, "{},{:.17e},{:.17e}", p.ray, p.q, p.n).map_err(|e| e.to_string())?;
+    }
+    seed.flush().map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("seed_state.txt"), format!("{s:?}\n")).map_err(|e| e.to_string())?;
+    let lanes = [
+        (16, 2, false),
+        (32, 2, false),
+        (64, 2, false),
+        (32, 2, true),
+        (64, 2, true),
+        (32, 1, false),
+        (32, 4, false),
+    ];
+    for (steps, slabs, compressed) in lanes {
+        let name = format!("w{steps}_s{slabs}_c{}", usize::from(compressed));
+        let clock = |i: usize| {
+            if i == steps {
+                end
+            } else {
+                start * ((end / start).ln() * i as f64 / steps as f64).exp()
+            }
+        };
+        let mut a = s.clone();
+        let mut p = packets.clone();
+        let mut work = 0usize;
+        let mut crossings = 0usize;
+        let mut out = std::io::BufWriter::new(
+            std::fs::File::create(dir.join(format!("{name}.csv"))).map_err(|e| e.to_string())?,
+        );
+        writeln!(out,"a,time_s,xHII,xHeII,xHeIII,xe,T,N,U,GammaH,GammaHeI,GammaHeII,tau_interval,Nres,Ures,photUres,sourceN,sourceU,photoH,photoHeI,photoHeII,packets,rhs,crossings,root").map_err(|e|e.to_string())?;
+        let result = (|| -> Result<()> {
+            for i in 0..=steps {
+                let mut root = 0.;
+                if i > 0 {
+                    let (q, pn) = step(m, &a, &p, clock(i), slabs)?;
+                    root = q.norm;
+                    work += q.rhs;
+                    crossings += q.crossings;
+                    a = q.state;
+                    a.n.clear();
+                    p = pn;
+                    if compressed {
+                        let pe = if i < steps {
+                            m.next(a.p, clock(i + 1))?
+                        } else {
+                            a.p
+                        };
+                        let pm = if i < steps {
+                            m.next(a.p, (a.p.a * pe.a).sqrt())?
+                        } else {
+                            a.p
+                        };
+                        p = compress(m, a.p, pm, pe, p, 128, 1e-8)?.0;
+                    } else {
+                        p.retain(|v| v.n != 0.);
+                    }
+                }
+                if p.len() > 50000 || p.iter().any(|v| !v.n.is_finite() || v.n < 0.) {
+                    return Err("window packet cap/domain".into());
+                }
+                let iv = inv(m, a.p, &p);
+                let l = a.l;
+                let nr = iv[0] + sum(l.events) + l.bn - l.sn;
+                let pr = iv[1] + l.absorbed_u + l.bu + l.pw - l.su;
+                let ur = w(a.gas)? + binding(a.gas) + iv[1] + l.escape + l.bu + l.tw + l.pw
+                    - l.su
+                    - l.cmb
+                    - initial;
+                if nr.abs() >= 1e-8 * l.sn.max(1.)
+                    || ur.abs() >= 1e-8 * l.su.max(1.)
+                    || pr.abs() >= 1e-8 * l.su.max(1.)
+                {
+                    return Err(format!("window ledger {i} {nr:e} {ur:e} {pr:e}"));
+                }
+                let nh = m.nh0 / a.p.a.powi(3);
+                let t = cv(a.gas.eos(nh, FHE * nh))?.temperature_k;
+                let [x, y, z] = a.gas.fractions;
+                let g = rates(m, a.p, &p)?;
+                let row = [
+                    a.p.a,
+                    a.p.t,
+                    x,
+                    y,
+                    z,
+                    x + FHE * (y + 2. * z),
+                    t,
+                    iv[0],
+                    iv[1],
+                    g[0],
+                    g[1],
+                    g[2],
+                    a.tau,
+                    nr,
+                    ur,
+                    pr,
+                    l.sn,
+                    l.su,
+                    l.events[0],
+                    l.events[1],
+                    l.events[2],
+                    p.len() as f64,
+                    work as f64,
+                    crossings as f64,
+                    root,
+                ];
+                writeln!(
+                    out,
+                    "{}",
+                    row.iter()
+                        .map(|v| format!("{v:.17e}"))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })();
+        out.flush().map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(format!("{name}.status")), format!("{result:?}\n"))
+            .map_err(|e| e.to_string())?;
+        eprintln!("{name} {result:?}");
+    }
+    Ok(())
+}
