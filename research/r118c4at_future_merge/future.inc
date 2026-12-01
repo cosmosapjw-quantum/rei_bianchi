@@ -189,7 +189,7 @@ impl Driver {
             max_count=max_count.max(index);
             l.redshift(&r2);self.c4ar_gas_map(&mut s,end)?;
             let next=if step+1<split{if step+2==split{to}else{initial.a*(ln*(step+2)as f64/split as f64).exp()}}else{end};
-            let future_mid=(end*next).sqrt();let rm=self.c4aq_ratios(end,future_mid)?;let re=self.c4aq_ratios(end,next)?;
+            let future_mid=(end*next).sqrt();let rm=self.c4aq_ratios(end,future_mid)?;let re=self.c4aq_ratios(future_mid,next)?;
             let rs:Vec<[f64;3]>=(0..nr).map(|j|[1.,rm[j],re[j]]).collect();
             let (dn,du,dg)=self.c4at_compress(&mut l,bins,self.n_h0_cm3/end.powi(3),&rs,&mut forecast)?;
             max_dn=max_dn.max(dn);max_du=max_du.max(du);max_dg=max_dg.max(dg);
@@ -226,14 +226,19 @@ impl Driver {
     fn c4at_class(e:f64)->u8 {
         [13.6,24.59,54.42].iter().filter(|&&b|e>=b).count() as u8
     }
+    // Store [1,first-half ratio,second-half ratio], matching native operation order.
+    fn c4at_energies(e:f64,r:[f64;3])->[f64;3]{
+        let mid=e*r[1];[e,mid,mid*r[2]]
+    }
     fn c4at_key(e:f64,r:[f64;3])->[u8;3] {
-        std::array::from_fn(|j|Self::c4at_class(e*r[j]))
+        let mapped=Self::c4at_energies(e,r);
+        std::array::from_fn(|j|Self::c4at_class(mapped[j]))
     }
     fn c4at_features(p:&AtomicProvider,e:f64,r:[f64;3])->Result<[f64;18],ForwardError>{
-        if !e.is_finite() || e<0. || r.iter().any(|v|!v.is_finite()||*v<=0.) {return Err(err("C4AT_INPUT"))}
-        let mut v=[0.;18];
+        if !e.is_finite() || e<0. || r[0]!=1. || r.iter().any(|v|!v.is_finite()||*v<=0.) {return Err(err("C4AT_INPUT"))}
+        let mut v=[0.;18];let mapped=Self::c4at_energies(e,r);
         for j in 0..3{
-            let q=e*r[j];
+            let q=mapped[j];
             if q>=13.6 {
                 let f=Self::c4as_features(p,q)?;
                 for k in 0..6{v[6*j+k]=f[k];}
@@ -323,9 +328,15 @@ impl Driver {
         let surv_old=old.iter().filter(|v|v.0*r>=13.6).map(|v|v.1).sum::<f64>();
         assert_eq!(surv_ref,0.5);assert_eq!(surv_old,1.);
         let keys:Vec<_>=es.iter().map(|e|Self::c4at_key(*e,[1.,r,r])).collect();assert_ne!(keys[0],keys[1]);
+        // Actual binary64 counterexample: one direct multiplication misses a split-end cut.
+        let r1=0.999155578148475_f64;let r2=0.9992420455970596_f64;let rd=r1*r2;
+        let ee=[13.621818560186531_f64,13.621818560186533_f64];
+        assert_eq!(Self::c4at_class(ee[0]*rd),Self::c4at_class(ee[1]*rd));
+        assert_ne!(Self::c4at_key(ee[0],[1.,r1,r2]),Self::c4at_key(ee[1],[1.,r1,r2]));
+        assert_eq!(Self::c4at_energies(ee[1],[1.,r1,r2])[2],13.6);
         let zero=Self::c4at_features(&p,1.,[1.,1.,1.])?;assert!(zero.iter().all(|v|*v==0.));
         assert_eq!(Self::c4at_class(101.),3);assert!(Self::c4at_features(&p,101.,[1.,1.,1.])?.iter().all(|v|v.is_finite()));
         assert!(Self::c4at_features(&p,14.,[1.,0.,1.]).is_err());
-        Ok(format!("{{\"status\":\"ACTUAL_PROVIDER_SELFTEST_PASS\",\"cut_adjacent_groups\":{groups},\"rounded_refusals\":{refusals},\"current_merge_survival\":{surv_old},\"reference_survival\":{surv_ref},\"forecast_separates\":true}}"))
+        Ok(format!("{{\"status\":\"ACTUAL_PROVIDER_SELFTEST_PASS\",\"cut_adjacent_groups\":{groups},\"rounded_refusals\":{refusals},\"current_merge_survival\":{surv_old},\"reference_survival\":{surv_ref},\"forecast_separates\":true,\"sequential_rounding_regression\":true}}"))
     }
 }
