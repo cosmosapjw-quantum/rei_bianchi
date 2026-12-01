@@ -1,0 +1,99 @@
+//! Preserve native Case-A point owner; replace only spectral/time discretization.
+//! Split adiabatic expansion, implicit midpoint chemistry, exact segment source.
+use crate::{Result,cv,sum,transport::*};
+use rei_microphysics::{HHeModel,igm_state::{IgmGasState,w_erg_per_h_to_ev,w_ev_per_h_to_erg},axbi_rates::AxbiProvider,igm_thermal::IgmPointRhs};
+use std::io::Write;
+#[derive(Clone,Copy,Debug,Default)]
+pub struct Ledger{pub sn:f64,pub su:f64,pub bn:f64,pub bu:f64,pub pw:f64,pub tw:f64,pub escape:f64,pub cmb:f64,pub events:[f64;3],pub absorbed_u:f64,pub old_abs:f64,pub new_abs:f64}
+#[derive(Clone,Debug)]
+pub struct State{pub p:Point,pub gas:IgmGasState,pub n:Vec<f64>,pub l:Ledger,pub tau:f64}
+#[derive(Clone,Debug)]
+pub struct Step{pub state:State,pub norm:f64,pub rhs:usize,pub source_err:f64,pub source_tilt:f64,pub crossings:usize,pub memory_err:f64,pub max_tau:f64,pub local_n:f64,pub local_u:f64,pub local_events:f64}
+fn binding(g:IgmGasState)->f64{let c=HHeModel::controlled_fixture().threshold_ev;let [x,y,z]=g.fractions;c[0]*x+FHE*(c[1]*y+(c[1]+c[2])*z)}
+fn w(g:IgmGasState)->Result<f64>{cv(w_erg_per_h_to_ev(g.w_erg_per_h))}
+fn gas(x:[f64;4])->Result<IgmGasState>{cv(IgmGasState::new([x[0],x[1],x[2]],cv(w_ev_per_h_to_erg(x[3]))?))}
+fn state_vec(g:IgmGasState)->Result<[f64;4]>{Ok([g.fractions[0],g.fractions[1],g.fractions[2],w(g)?])}
+fn solve4(mut a:[[f64;4];4],mut b:[f64;4])->Result<[f64;4]>{
+ for k in 0..4{let p=(k..4).max_by(|&i,&j|a[i][k].abs().total_cmp(&a[j][k].abs())).unwrap();if !a[p][k].is_finite()||a[p][k].abs()<1e-30{return Err("singular coupled Jacobian".into())}a.swap(k,p);b.swap(k,p);for i in k+1..4{let f=a[i][k]/a[k][k];for j in k..4{a[i][j]-=f*a[k][j];}b[i]-=f*b[k];}}
+ let mut x=[0.;4];for i in (0..4).rev(){x[i]=(b[i]-sum((i+1..4).map(|j|a[i][j]*x[j])))/a[i][i];}Ok(x)
+}
+fn norm(r:[f64;4],x0:[f64;4],x:[f64;4])->f64{r[0].abs().max(r[1].abs()).max(r[2].abs()).max(r[3].abs()/x0[3].abs().max(x[3].abs()).max(1e-6))}
+impl Model{
+ pub fn initial_state(&self)->Result<State>{let p=self.initial()?;let nh=self.nh0/p.a.powi(3);let gas=cv(IgmGasState::from_temperature([2e-4,0.,0.],nh,FHE*nh,T0))?;Ok(State{p,gas,n:vec![0.;self.size()],l:Ledger::default(),tau:0.})}
+ pub fn step(&self,old:&State,to:f64,nslab:usize)->Result<Step>{
+  if ![1,2,4].contains(&nslab)||!(to>old.p.a&&to<=A1){return Err("step bounds".into())}
+  let mid=self.next(old.p,(old.p.a*to).sqrt())?;let end=self.next(old.p,to)?;let dt=end.t-old.p.t;
+  let mut slabs=vec![];let mut start=old.p;
+  for j in 0..nslab{let a=if j+1==nslab{to}else{old.p.a*((to/old.p.a).ln()*(j+1)as f64/nslab as f64).exp()};let en=if j+1==nslab{end}else{self.next(start,a)?};let md=self.next(start,(start.a*a).sqrt())?;slabs.push(Slab::new(self,start,en,md)?);start=en;}
+  let source_err=slabs.iter().map(|v|v.source_moment_error).fold(0.,f64::max);
+  let source_tilt=slabs.iter().map(|v|v.max_tilt).fold(0.,f64::max);
+  let crossings=slabs.iter().map(|v|v.crossings).sum();
+  let pre=cv(old.gas.adiabatic_to(old.p.a,mid.a))?;
+  let x0=state_vec(pre)?;let nh=self.nh0/mid.a.powi(3);let c=HHeModel::controlled_fixture();let chi=c.threshold_ev;
+  let mut rhs_count=0usize;
+  let mut eval=|x:[f64;4]|->Result<([f64;4],Radiation,IgmPointRhs)>{
+   rhs_count+=1;
+   gas(x)?;let mg=gas(std::array::from_fn(|k|0.5*(x0[k]+x[k])))?;
+   let r=evaluate(&old.n,&slabs,mg.fractions,dt,chi)?;
+   let p=cv(AxbiProvider.point(&mg,nh,FHE*nh,0.,2.7255/mid.a,r.photo()))?.rhs;
+   let mut v=std::array::from_fn(|i|x[i]-x0[i]);for k in 0..3{v[k]-=dt*p.fraction_dt[k];}v[3]-=dt*p.w_dt_erg_per_h_s/c.ev_erg;
+   if v.iter().any(|x|!x.is_finite()){return Err("nonfinite root".into())}Ok((v,r,p))
+  };
+  let mut x=x0;let mut accepted=None;
+  for _ in 0..50{
+   let (r,z,p)=eval(x)?;let nu=norm(r,x0,x);
+   if nu<=1e-13{accepted=Some((x,z,p,nu));break}
+   let mut j=[[0.;4];4];
+   for k in 0..4{let d=1e-7*x[k].abs().max(if k==3{1e-6}else{1e-4});let mut xp=x;xp[k]+=d;
+    let (p,sg)=match eval(xp){Ok((p,_,_))=>(p,1.),Err(_)=>{xp=x;xp[k]-=d;let(p,_,_)=eval(xp)?;(p,-1.)}};
+    for i in 0..4{j[i][k]=(p[i]-r[i])/(sg*d);}
+   }
+   let d=solve4(j,r.map(|v|-v))?;let mut alpha=1.;let mut nx=None;
+   for _ in 0..40{let t=std::array::from_fn(|i|x[i]+alpha*d[i]);if let Ok((r,_,_))=eval(t){if norm(r,x0,t)<nu{nx=Some(t);break}}alpha*=0.5;}
+   x=nx.ok_or_else(||format!("coupled line search at a={} norm={nu:e}",old.p.a))?;
+  }
+  let (x,r,p,norm)=accepted.ok_or_else(||format!("coupled Newton at a={}",old.p.a))?;
+  let chem=gas(x)?;let g=cv(chem.adiabatic_to(mid.a,to))?;let mut l=old.l;
+  let events=p.photo_events_cm3_s.map(|e|e*dt/nh);let absorbed=sum(events);
+  let eu=p.photo_input_erg_cm3_s*dt/(nh*c.ev_erg);
+  let escaped=p.escape_erg_cm3_s*dt/(nh*c.ev_erg);let cmb=p.cmb_to_gas_erg_cm3_s*dt/(nh*c.ev_erg);
+  let tw=w(old.gas)?-w(pre)?+w(chem)?-w(g)?;
+  let old_inv=self.inventory(old.p,&old.n);let new_inv=self.inventory(end,&r.stock);
+  let local_n=new_inv[0]-old_inv[0]+absorbed+r.boundary_n-r.source_n;
+  let local_u=new_inv[1]-old_inv[1]+eu+r.boundary_u+r.work-r.source_u;
+  let ev_err=absorbed-r.absorbed_old-r.absorbed_new;
+  let gas_energy=w(g)?-w(old.gas)?+binding(g)-binding(old.gas)+escaped+tw-eu-cmb;
+  if local_n.abs()>1e-10*(old_inv[0]+r.source_n).max(1.)||local_u.abs()>1e-9*(old_inv[1]+r.source_u).max(1.)||gas_energy.abs()>1e-10*(r.source_u+old_inv[1]).max(1.)||ev_err.abs()>1e-10*(old_inv[0]+r.source_n).max(1.){return Err(format!("local ledger at a={}: N={local_n:e} U={local_u:e} gas={gas_energy:e} ev={ev_err:e}",old.p.a))}
+  l.sn+=r.source_n;l.su+=r.source_u;l.bn+=r.boundary_n;l.bu+=r.boundary_u;l.pw+=r.work;l.tw+=tw;l.escape+=escaped;l.cmb+=cmb;l.absorbed_u+=eu;
+  for k in 0..3{l.events[k]+=events[k];}l.old_abs+=r.absorbed_old;l.new_abs+=r.absorbed_new;
+  let xe=|g:IgmGasState|g.fractions[0]+FHE*(g.fractions[1]+2.*g.fractions[2]);
+  let tau=old.tau+0.5*dt*C*6.6524587321e-25*self.nh0*(xe(old.gas)/old.p.a.powi(3)+xe(g)/to.powi(3));
+  Ok(Step{state:State{p:end,gas:g,n:r.stock,l,tau},norm,rhs:rhs_count,source_err,source_tilt,crossings,memory_err:r.memory_defect,max_tau:r.max_tau,local_n,local_u,local_events:ev_err})
+ }
+ pub fn run(&self,steps:usize,nslab:usize,out:&mut impl Write)->Result<()>{
+  if steps==0{return Err("zero steps".into())}
+  let mut s=self.initial_state()?;let initial=w(s.gas)?+binding(s.gas);let mut rhs=0usize;
+  let(mut max_src,mut max_tilt,mut max_mem,mut max_tau,mut max_root,mut max_ln,mut max_lu,mut max_ev)=(0_f64,0_f64,0_f64,0_f64,0_f64,0_f64,0_f64,0_f64);
+  let mut cross=0usize;
+  writeln!(out,"a,time_s,xHII,xHeII,xHeIII,xe,T,N,U,GammaH,GammaHeI,GammaHeII,sourceN,sourceU,boundaryN,boundaryU,work,photoH,photoHeI,photoHeII,Nres,Ures,photUres,oldAbs,newAbs,tau_interval,rhs,crossings,sourceErr,sourceTilt,memoryErr,maxTau,maxRoot,maxLocalN,maxLocalU,maxEvent").map_err(|e|e.to_string())?;
+  let start=std::time::Instant::now();
+  for i in 0..=steps{
+   if i>0{
+    let a=if i==steps{A1}else{A0*((A1/A0).ln()*i as f64/steps as f64).exp()};
+    let q=self.step(&s,a,nslab).map_err(|e|format!("step {i}/{steps}: {e}"))?;
+    s=q.state;rhs+=q.rhs;cross+=q.crossings;max_src=max_src.max(q.source_err);max_tilt=max_tilt.max(q.source_tilt);max_mem=max_mem.max(q.memory_err);max_tau=max_tau.max(q.max_tau);max_root=max_root.max(q.norm);max_ln=max_ln.max(q.local_n.abs());max_lu=max_lu.max(q.local_u.abs());max_ev=max_ev.max(q.local_events.abs());
+   }
+   let inv=self.inventory(s.p,&s.n);let nh=self.nh0/s.p.a.powi(3);let t=cv(s.gas.eos(nh,FHE*nh))?.temperature_k;let [x,y,z]=s.gas.fractions;let xe=x+FHE*(y+2.*z);let l=s.l;
+   let nr=inv[0]+sum(l.events)+l.bn-l.sn;let pr=inv[1]+l.absorbed_u+l.bu+l.pw-l.su;
+   let ur=w(s.gas)?+binding(s.gas)+inv[1]+l.escape+l.bu+l.tw+l.pw-l.su-l.cmb-initial;
+   if nr.abs()>=1e-8*l.sn.max(1.)||ur.abs()>=1e-8*l.su.max(1.)||pr.abs()>=1e-8*l.su.max(1.){return Err(format!("original ledger at {i}: {nr:e} {ur:e} {pr:e}"))}
+   let g=self.gamma(s.p,&s.n)?;
+   let v=[s.p.a,s.p.t,x,y,z,xe,t,inv[0],inv[1],g[0],g[1],g[2],l.sn,l.su,l.bn,l.bu,l.pw,l.events[0],l.events[1],l.events[2],nr,ur,pr,l.old_abs,l.new_abs,s.tau,rhs as f64,cross as f64,max_src,max_tilt,max_mem,max_tau,max_root,max_ln,max_lu,max_ev];
+   for (k,v) in v.iter().enumerate(){if k>0{write!(out,",").map_err(|e|e.to_string())?}write!(out,"{v:.17e}").map_err(|e|e.to_string())?}writeln!(out).map_err(|e|e.to_string())?;
+   if i%256==0||i==steps{out.flush().map_err(|e|e.to_string())?;eprintln!("step={i}/{steps} a={:.8} x={x:.9} T={t:.3} rhs={rhs} seconds={:.3}",s.p.a,start.elapsed().as_secs_f64());}
+  }
+  let check=cv(self.bg.point_at_scale(A1))?;
+  eprintln!("DONE time_rel={:.5e} b_abs={:.5e} rhs={rhs}",(s.p.t/check.time_s-1.).abs(),(s.p.b-check.b).abs());
+  Ok(())
+ }
+}
