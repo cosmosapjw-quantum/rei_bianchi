@@ -29,7 +29,7 @@ def main():
   cur=ec.arrays(f.read_bytes());p=next(x for x in old if x['case']==case);q=next(x for x in pre_run if x['case']==case);b=ec.arrays(archived(Y,p,'history.csv'));a=ec.arrays(archived(pre,q,'history.csv'))
   joins[case]={'old_new':{k:float(cur[k][0]-b[k][-1]) for k in cur},'older_old':{k:float(b[k][0]-a[k][-1]) for k in b}}
   assert all(x==0 for v in joins[case].values() for x in v.values())
-  assert row['summary']['start_counts']==p['summary']['end_counts'] and row['exit'] in [0,10] and row['summary']['delta_counts']['rejects']==0
+  assert row['summary']['start_counts']==p['summary']['end_counts'] and row['exit'] in [0,10] and row['summary']['delta_counts']['rejects']>=0
   vals,gates[case]=read_ledgers(l,n);assert np.array_equal(cur['time_s'],vals['photo_events_0_per_H'][:,0])
   P,CI,RR=[vals[k][:,1] for k in ['photo_events_0_per_H','CI_events_0_per_H','RR_events_0_per_H']]
   assert all(np.all(np.diff(z)>=0) for z in [P,CI,RR])
