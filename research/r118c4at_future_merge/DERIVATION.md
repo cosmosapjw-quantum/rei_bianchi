@@ -1,6 +1,6 @@
 # Positive forecast compression and owner composition
 ## Definitions
-For one ray at a completed split stage use positive packets (E_i,n_i), E in eV, n in photons/H. N=sum_i n_i>0, U=sum_i n_i E_i, and Ebar=U/N. At future geometry sample m the native characteristic map is E_i^m=r_m E_i, r_m>0. Let cuts b={13.6,24.59,54.42,100} eV denote transport/opacity classes, distinct from atomic binding energies chi={13.598434599702,24.587389011,54.41776} eV used in heat.
+For one ray at a completed split stage use positive packets (E_i,n_i), E in eV, n in photons/H. N=sum_i n_i>0, U=sum_i n_i E_i, and Ebar=U/N. At future geometry sample m the native characteristic map is E_i^m=r_m E_i, r_m>0. Let cuts b={13.6,24.59,54.42} eV denote transport/opacity classes, distinct from atomic binding energies chi={13.598434599702,24.587389011,54.41776} eV used in heat.
 ## Conservation and forecast-class lemma
 N Ebar=U by definition and Ebar lies in [min E_i,max E_i] by positivity. Partition a sorted packet set by every b/r_m before forming a mean. Each resulting group is wholly on one side of every forecast cut. A convex average remains on that side (with exact boundary convention handled explicitly). Thus at each listed r_m the mean and every constituent share survival and absorber activation. Under pure same-ray redshift, U^m=r_m U and lost N,U are preserved separately when all packets in the group are removed together. This is a discrete forecast statement. It neither identifies the continuous crossing time nor preserves selective attenuation afterward.
 ## Feature estimate
@@ -10,3 +10,6 @@ Two almost adjacent packets just above13.6eV can satisfy arbitrarily small smoot
 ## Composition diagnostic
 Let x=x_HII,y=x_HeII,z=x_HeIII and f=nHe/nH. Charge neutrality gives xe=x+f(y+2z). Holding the solved ion fractions and nH fixed, xe(f1)-xe(f0)=(f1-f0)(y+2z), hence delta(c sigmaT ne)=c sigmaT nH delta xe. This is an algebraic frozen-state sensitivity, not a new recombination/reionization solution.
 For a separately stated fixed mass density and mass ratio mu=mHe/mH, ne=(rho_b/mH)(x+f(y+2z))/(1+mu f). Exact difference is (rho_b/mH)(f1-f0)(y+2z-mu x)/[(1+mu f1)(1+mu f0)]. In the actual R153 comparison both owners use the same mass fraction but different mass-ratio conventions; no physical change in f is silently inferred. Report owner charge identity, the convention gap, and these distinct fixed-state derivatives.
+
+## Upper source limit
+100 eV is the initial/injected source support, not an upper transport-removal cut. Forecast classification uses only13.6,24.59,54.42. Blue-shift tests exercise the partition algebra independently; production geometry uses its actual ratios. Numerical grouping and mean postchecks use the actual multiplication E*r and provider inequalities, avoiding division-roundoff misclassification at cut/r.
