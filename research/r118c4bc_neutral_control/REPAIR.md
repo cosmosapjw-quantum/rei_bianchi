@@ -1,0 +1,1 @@
+First Rust build failed on a leading-dot float and one missing CSV format specifier. Fix only syntax and output arity, preserve first code/log and verify exact 126-file immutable source again. Original native continuation and phase audit already complete; no rerun.
