@@ -16,13 +16,13 @@ pub struct Packet {
     pub q: f64,
     pub n: f64,
 }
-fn inv(m: &Model, p: Point, x: &[Packet]) -> [f64; 2] {
+pub(crate) fn inv(m: &Model, p: Point, x: &[Packet]) -> [f64; 2] {
     [
         sum(x.iter().map(|v| v.n)),
         sum(x.iter().map(|v| v.n * v.q * p.ray(m.mu[v.ray]).0)),
     ]
 }
-fn rates(m: &Model, p: Point, x: &[Packet]) -> Result<[f64; 3]> {
+pub(crate) fn rates(m: &Model, p: Point, x: &[Packet]) -> Result<[f64; 3]> {
     let atom = AtomicProvider::reference();
     let mut r = [0.; 3];
     for v in x {
@@ -187,12 +187,22 @@ pub fn compress(
     }
     Ok((out, error))
 }
-fn step(
+pub(crate) fn step(
     m: &Model,
     old: &State,
     pack: &[Packet],
     to: f64,
     nslab: usize,
+) -> Result<(Step, Vec<Packet>)> {
+    step_ff(m, old, pack, to, nslab, None)
+}
+pub(crate) fn step_ff(
+    m: &Model,
+    old: &State,
+    pack: &[Packet],
+    to: f64,
+    nslab: usize,
+    ff: Option<&mut crate::evolution::FfState>,
 ) -> Result<(Step, Vec<Packet>)> {
     let mid = m.next(old.p, (old.p.a * to).sqrt())?;
     let end = m.next(old.p, to)?;
@@ -256,15 +266,22 @@ fn step(
     }
     let mut st = old.clone();
     st.n = packets.iter().map(|v| v.n).collect();
-    let q = m.finish_step(&st, mid, end, &slabs, |p, n| {
-        [
-            sum(n.iter().copied()),
-            sum(n
-                .iter()
-                .zip(&labels)
-                .map(|(n, &(r, q))| n * q * p.ray(m.mu[r]).0)),
-        ]
-    })?;
+    let q = m.finish_step_ff(
+        &st,
+        mid,
+        end,
+        &slabs,
+        |p, n| {
+            [
+                sum(n.iter().copied()),
+                sum(n
+                    .iter()
+                    .zip(&labels)
+                    .map(|(n, &(r, q))| n * q * p.ray(m.mu[r]).0)),
+            ]
+        },
+        ff,
+    )?;
     for (v, n) in packets.iter_mut().zip(&q.state.n) {
         v.n = *n;
     }

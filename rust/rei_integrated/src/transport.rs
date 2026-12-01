@@ -713,3 +713,137 @@ impl Slab {
         })
     }
 }
+
+/// Continuous invariant-q cell quadrature. Each label carries its dq weight.
+/// Split every threshold in proper time; within a segment use the same
+/// midpoint opacity and linear energy work as the cohort owner. Source
+/// weights integrate the *continuous* stellar spectrum, with a separate
+/// positive class N/U correction. No moving source centroid is required.
+impl Slab {
+    pub(crate) fn continuous_cells(
+        m: &Model,
+        p0: Point,
+        p1: Point,
+        pm: Point,
+        labels: &[(usize, f64, f64)],
+    ) -> Result<Self> {
+        let dt = p1.t - p0.t;
+        if dt <= 0. {
+            return Err("cell time domain".into());
+        }
+        let atomic = AtomicProvider::reference();
+        let c = HHeModel::controlled_fixture();
+        let kt = c.kb_erg_k / c.ev_erg * 50000.;
+        let rate = cv(m.source.at_redshift(1. / pm.a - 1.))?.per_h_s;
+        let weights: Vec<_> =
+            m.mu.iter()
+                .zip(&m.angular_weight)
+                .map(|(&mu, &w)| w * pm.ray(mu).2)
+                .collect();
+        let norm = sum(weights.iter().copied());
+        let mut nodes = Vec::with_capacity(labels.len());
+        let mut segments = Vec::with_capacity(labels.len() + 64);
+        let mut ids: Vec<[Vec<usize>; 3]> = (0..m.mu.len())
+            .map(|_| std::array::from_fn(|_| Vec::new()))
+            .collect();
+        let mut cross = 0;
+        let mut max_err = 0_f64;
+        let mut max_tilt = 0_f64;
+        let clocks: Vec<_> = m.mu.iter().map(|&mu| (p0.ray(mu), p1.ray(mu))).collect();
+        for &(ray, q, dq) in labels {
+            let ((d0, v0, _), (d1, v1, _)) = clocks[ray];
+            if !(d0 > d1 && v0 < 0. && v1 < 0. && q > 0. && dq >= 0.) {
+                return Err("continuous characteristic domain".into());
+            }
+            let first = segments.len();
+            let e0 = q * d0;
+            let e1 = q * d1;
+            if e1 >= CUT[3] || e0 <= CUT[0] {
+                nodes.push(Node {
+                    first,
+                    last: first,
+                    boundary: e1 <= CUT[0],
+                });
+                continue;
+            }
+            let f = |t| q * hermite(d0, d1, dt * v0, dt * v1, t);
+            let mut edges = [(0., 0.); 6];
+            edges[0] = (0., e0);
+            edges[1] = (1., e1);
+            let mut n = 2;
+            for &cut in &CUT {
+                if e0 > cut && e1 < cut {
+                    edges[n] = (crossing(&f, cut), cut);
+                    n += 1;
+                    cross += 1;
+                }
+            }
+            edges[..n].sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            for z in edges[..n].windows(2) {
+                let (lo, el) = z[0];
+                let (hi, eh) = z[1];
+                let e = 0.5 * (el + eh);
+                if e < CUT[0] || e > CUT[3] || hi <= lo {
+                    continue;
+                }
+                let a = hermite(
+                    p0.a,
+                    p1.a,
+                    p0.a * p0.h * dt,
+                    p1.a * p1.h * dt,
+                    0.5 * (lo + hi),
+                );
+                let nh = m.nh0 / a.powi(3);
+                let mut op = [0.; 3];
+                for k in 0..3 {
+                    op[k] = C * nh * dt * (hi - lo) * cv(atomic.cross_section(spec(k), e))?;
+                }
+                let weight = dq * (e / q) * e * e / (e / kt).exp_m1() * (hi - lo);
+                let j = segments.len();
+                segments.push(Segment {
+                    e0: el,
+                    e1: eh,
+                    opacity: op,
+                    source: 0.,
+                    weight,
+                    duration: hi - lo,
+                });
+                if weight > 0. {
+                    ids[ray][class(e)].push(j);
+                }
+            }
+            nodes.push(Node {
+                first,
+                last: segments.len(),
+                boundary: e1 <= CUT[0],
+            });
+        }
+        for ray in 0..m.mu.len() {
+            for k in 0..3 {
+                let n = rate * dt * weights[ray] / norm * m.source_mom[k][0];
+                let u = rate * dt * weights[ray] / norm * m.source_mom[k][1];
+                let (err, tilt) = project(&mut segments, &ids[ray][k], n, u)?;
+                max_err = max_err.max(err);
+                max_tilt = max_tilt.max(tilt);
+            }
+        }
+        let sn = sum(segments.iter().map(|s| s.source));
+        let su = sum(segments.iter().map(|s| s.source * s.energy()));
+        let en = sum(m.source_mom.iter().map(|v| v[1]));
+        let er = (sn / (rate * dt) - 1.)
+            .abs()
+            .max((su / (rate * dt * en) - 1.).abs());
+        if er > 1e-12 {
+            return Err(format!("continuous source moment {er:e}"));
+        }
+        Ok(Self {
+            nodes,
+            segments,
+            source_n: sn,
+            source_u: su,
+            crossings: cross,
+            source_moment_error: max_err.max(er),
+            max_tilt,
+        })
+    }
+}

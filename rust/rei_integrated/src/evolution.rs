@@ -1,6 +1,7 @@
 //! Preserve native Case-A point owner; replace only spectral/time discretization.
 //! Split adiabatic expansion, implicit midpoint chemistry, exact segment source.
 use crate::{cv, sum, transport::*, Result};
+use rei_microphysics::spectral_ff::{blackbody_per_h, Exchange, SpectralFf};
 use rei_microphysics::{
     axbi_rates::AxbiProvider,
     igm_state::{w_erg_per_h_to_ev, w_ev_per_h_to_erg, IgmGasState},
@@ -8,6 +9,37 @@ use rei_microphysics::{
     HHeModel,
 };
 use std::io::Write;
+#[derive(Clone, Debug)]
+pub struct FfState {
+    pub spectrum: SpectralFf,
+    pub net: f64,
+    pub emit: f64,
+    pub abs: f64,
+    pub work: f64,
+    pub gross: f64,
+    pub max_tau: f64,
+    pub max_defect: f64,
+}
+impl FfState {
+    pub fn new(n: usize, xmax: f64) -> Result<Self> {
+        Ok(Self {
+            spectrum: cv(SpectralFf::new(1e-10, xmax, n))?,
+            net: 0.,
+            emit: 0.,
+            abs: 0.,
+            work: 0.,
+            gross: 0.,
+            max_tau: 0.,
+            max_defect: 0.,
+        })
+    }
+    pub fn energy(&self, m: &Model, a: f64) -> Result<f64> {
+        cv(self
+            .spectrum
+            .energy(cv(blackbody_per_h(2.7255 / a, m.nh0 / a.powi(3)))?))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Ledger {
     pub sn: f64,
@@ -146,6 +178,21 @@ impl Model {
     where
         F: Fn(Point, &[f64]) -> [f64; 2],
     {
+        self.finish_step_ff(old, mid, end, slabs, inventory, None)
+    }
+    pub(crate) fn finish_step_ff<F>(
+        &self,
+        old: &State,
+        mid: Point,
+        end: Point,
+        slabs: &[Slab],
+        inventory: F,
+        ff: Option<&mut FfState>,
+    ) -> Result<Step>
+    where
+        F: Fn(Point, &[f64]) -> [f64; 2],
+    {
+        let ff_snapshot = ff.as_deref().cloned();
         let to = end.a;
         let dt = end.t - old.p.t;
         let source_err = slabs
@@ -160,12 +207,32 @@ impl Model {
         let c = HHeModel::controlled_fixture();
         let chi = c.threshold_ev;
         let mut rhs_count = 0usize;
-        let mut eval = |x: [f64; 4]| -> Result<([f64; 4], Radiation, IgmPointRhs)> {
+        let mut eval = |x: [f64; 4]| -> Result<(
+            [f64; 4],
+            Radiation,
+            IgmPointRhs,
+            Option<(SpectralFf, Exchange, f64)>,
+        )> {
             rhs_count += 1;
             gas(x)?;
             let mg = gas(std::array::from_fn(|k| 0.5 * (x0[k] + x[k])))?;
             let r = evaluate(&old.n, slabs, mg.fractions, dt, chi)?;
-            let p = cv(AxbiProvider.point(&mg, nh, FHE * nh, 0., 2.7255 / mid.a, r.photo()))?.rhs;
+            let mut p =
+                cv(AxbiProvider.point(&mg, nh, FHE * nh, 0., 2.7255 / mid.a, r.photo()))?.rhs;
+            let mut spec = None;
+            if let Some(f) = &ff_snapshot {
+                let [x, y, z] = mg.fractions;
+                let ion = x + FHE * (y + 4. * z);
+                let z2 = if ion > 0. { 4. * FHE * z / ion } else { 0. };
+                let t = cv(mg.eos(nh, FHE * nh))?.temperature_k;
+                let tc = 2.7255 / mid.a;
+                let bb = cv(blackbody_per_h(tc, nh))?;
+                let gross = p.freefree_thermal_sink_erg_cm3_s * dt / (nh * EV);
+                let mut sf = f.spectrum.clone();
+                let q = cv(sf.advance(t, tc, z2, gross, bb, false))?;
+                cv(p.apply_ff_exchange(&mg, nh, FHE * nh, dt, q))?;
+                spec = Some((sf, q, gross));
+            }
             let mut v = std::array::from_fn(|i| x[i] - x0[i]);
             for k in 0..3 {
                 v[k] -= dt * p.fraction_dt[k];
@@ -174,15 +241,15 @@ impl Model {
             if v.iter().any(|x| !x.is_finite()) {
                 return Err("nonfinite root".into());
             }
-            Ok((v, r, p))
+            Ok((v, r, p, spec))
         };
         let mut x = x0;
         let mut accepted = None;
         for _ in 0..50 {
-            let (r, z, p) = eval(x)?;
+            let (r, z, p, spec) = eval(x)?;
             let nu = norm(r, x0, x);
             if nu <= 1e-13 {
-                accepted = Some((x, z, p, nu));
+                accepted = Some((x, z, p, nu, spec));
                 break;
             }
             let mut j = [[0.; 4]; 4];
@@ -191,11 +258,11 @@ impl Model {
                 let mut xp = x;
                 xp[k] += d;
                 let (p, sg) = match eval(xp) {
-                    Ok((p, _, _)) => (p, 1.),
+                    Ok((p, _, _, _)) => (p, 1.),
                     Err(_) => {
                         xp = x;
                         xp[k] -= d;
-                        let (p, _, _) = eval(xp)?;
+                        let (p, _, _, _) = eval(xp)?;
                         (p, -1.)
                     }
                 };
@@ -208,7 +275,7 @@ impl Model {
             let mut nx = None;
             for _ in 0..40 {
                 let t = std::array::from_fn(|i| x[i] + alpha * d[i]);
-                if let Ok((r, _, _)) = eval(t) {
+                if let Ok((r, _, _, _)) = eval(t) {
                     if norm(r, x0, t) < nu {
                         nx = Some(t);
                         break;
@@ -218,7 +285,8 @@ impl Model {
             }
             x = nx.ok_or_else(|| format!("coupled line search at a={} norm={nu:e}", old.p.a))?;
         }
-        let (x, r, p, norm) = accepted.ok_or_else(|| format!("coupled Newton at a={}", old.p.a))?;
+        let (x, r, p, norm, spec) =
+            accepted.ok_or_else(|| format!("coupled Newton at a={}", old.p.a))?;
         let chem = gas(x)?;
         let g = cv(chem.adiabatic_to(mid.a, to))?;
         let mut l = old.l;
@@ -264,6 +332,29 @@ impl Model {
                 * 6.6524587321e-25
                 * self.nh0
                 * (xe(old.gas) / old.p.a.powi(3) + xe(g) / to.powi(3));
+        // Commit spectral state only after native gas, photon and event ledgers pass.
+        if let (Some(f), Some((sf, q, gross))) = (ff, spec) {
+            let e0 = f.energy(self, old.p.a)?;
+            let em = f.energy(self, mid.a)?;
+            let bb = cv(blackbody_per_h(2.7255 / mid.a, nh))?;
+            let en = cv(sf.energy(bb))?;
+            let e1 = cv(sf.energy(cv(blackbody_per_h(
+                2.7255 / end.a,
+                self.nh0 / end.a.powi(3),
+            ))?))?;
+            let df = (en - em - q.net).abs();
+            if df > 2e-12 * (en.abs() + em.abs() + q.net.abs()).max(1.) {
+                return Err("FF spectral energy ledger".into());
+            }
+            f.spectrum = sf;
+            f.net += q.net;
+            f.emit += q.emission;
+            f.abs += q.emission - q.net;
+            f.gross += gross;
+            f.work += e0 - em + en - e1;
+            f.max_tau = f.max_tau.max(q.max_tau);
+            f.max_defect = f.max_defect.max(df);
+        }
         Ok(Step {
             state: State {
                 p: end,
