@@ -1,0 +1,1 @@
+First run reached five completed ZERO lanes, then encoded 128-cell Gauss2 sub as 100128 rather than 10128; n=sub−10000 was outside the declared [1,512] domain. The guard rejected it. Corrected identifier only, preserved original source/binary/logs and partial output; rerun uses identical physics, tolerances and inputs.
