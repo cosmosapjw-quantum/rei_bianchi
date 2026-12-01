@@ -1,0 +1,1 @@
+First run compiled successfully but a broad string replacement in the setup script changed the predecessor directory to r118c4aw_long_crossing. No diagnostic physics ran. Correct the exact path to C4AV, verify all 126 immutable source files and patched source/binary identity, reuse the unchanged binary. Retain original script and failure.

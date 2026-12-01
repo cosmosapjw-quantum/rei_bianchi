@@ -1,21 +1,21 @@
 from pathlib import Path
 import json,hashlib,subprocess as sp,shutil,os,gzip
-D=Path(__file__).resolve().parent;Y=D.parent/'r118c4aw_long_crossing';P=Path('/mnt/extdrive/workdir/rei_ax11_t2_wave_20261118_v1');TMP=Path.home()/'r118c4aw_rei_diagnostic'
+D=Path(__file__).resolve().parent;Y=D.parent/'r118c4av_recursive_crossing';P=Path('/mnt/extdrive/workdir/rei_ax11_t2_wave_20261118_v1');TMP=Path.home()/'r118c4aw_rei_diagnostic'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def main():
- assert not TMP.exists();TMP.mkdir();src=TMP/'source';shutil.copytree(P/'source',src)
+ src=TMP/'source'
  m=json.loads((P/'SOURCE_BINDING.json').read_text())['files'];checked={}
- for f,v in m.items():
-  if (src/f).is_file():assert sha(src/f)==v['sha256'],f;checked[f]=v['sha256']
+ r=src/'rust/rei_microphysics';f=r/'src/axbi_driver.rs';orig=(r/'src/axbi_driver_original.txt').read_bytes()
+ for name,v in m.items():
+  p=src/name
+  if p.is_file():
+   assert (hashlib.sha256(orig).hexdigest() if p==f else sha(p))==v['sha256'],name
+   checked[name]=v['sha256']
  assert len(checked)==126
- r=src/'rust/rei_microphysics';f=r/'src/axbi_driver.rs';orig=f.read_bytes();(r/'src/axbi_driver_original.txt').write_bytes(orig)
- assert orig.count(b'include_str!("axbi_driver.rs")')==1
- f.write_bytes(orig.replace(b'include_str!("axbi_driver.rs")',b'include_str!("axbi_driver_original.txt")')+(D/'long.inc').read_bytes())
- shutil.copy2(D/'long.rs',r/'examples/c4aw_long.rs')
- env=os.environ|{'CARGO_TARGET_DIR':str(TMP/'target'),'CARGO_NET_OFFLINE':'true','CARGO_BUILD_JOBS':'2','OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','AX11_CACHE':'1','AX11_LAZY':'1'}
- with (D/'LONG_BUILD.log').open('w') as log:rc=sp.run(['cargo','build','--release','--offline','--example','c4aw_long'],cwd=r,env=env,stdout=log,stderr=sp.STDOUT,timeout=180).returncode
- assert rc==0
- b=TMP/'target/release/examples/c4aw_long';(D/'LONG_BINARY.gz').write_bytes(gzip.compress(b.read_bytes(),mtime=0))
+ assert f.read_bytes()==orig.replace(b'include_str!("axbi_driver.rs")',b'include_str!("axbi_driver_original.txt")')+(D/'long.inc').read_bytes()
+ assert (r/'examples/c4aw_long.rs').read_bytes()==(D/'long.rs').read_bytes()
+ b=TMP/'target/release/examples/c4aw_long';assert sha(b)==hashlib.sha256(gzip.decompress((D/'LONG_BINARY.gz').read_bytes())).hexdigest()
+ env=os.environ|{'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','AX11_CACHE':'1','AX11_LAZY':'1'}
  rows=[]
  for case in ['ZERO','PLUS']:
   cmd=[str(b),str(Y/(case+'_start_config.cfg')),str(Y/(case+'_checkpoint.end.txt')),str(Y/(case+'_start_source_identity.txt')),case,str(D)]
