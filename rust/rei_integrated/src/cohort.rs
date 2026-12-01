@@ -421,6 +421,15 @@ impl Model {
 /// Common-state late-window experiment. Preparation is shared exactly within
 /// each case; no compression lane retains every positive packet in the window.
 pub fn run_matched_window(m: &Model, start: f64, end: f64, dir: &std::path::Path) -> Result<()> {
+    run_matched_window_with(m, start, end, dir, false)
+}
+pub fn run_matched_window_with(
+    m: &Model,
+    start: f64,
+    end: f64,
+    dir: &std::path::Path,
+    fine: bool,
+) -> Result<()> {
     let mut s = m.initial_state()?;
     s.n.clear();
     let initial = w(s.gas)? + binding(s.gas);
@@ -459,15 +468,19 @@ pub fn run_matched_window(m: &Model, start: f64, end: f64, dir: &std::path::Path
     }
     seed.flush().map_err(|e| e.to_string())?;
     std::fs::write(dir.join("seed_state.txt"), format!("{s:?}\n")).map_err(|e| e.to_string())?;
-    let lanes = [
-        (16, 2, false),
-        (32, 2, false),
-        (64, 2, false),
-        (32, 2, true),
-        (64, 2, true),
-        (32, 1, false),
-        (32, 4, false),
-    ];
+    let lanes = if fine {
+        vec![(128, 1, false)]
+    } else {
+        vec![
+            (16, 2, false),
+            (32, 2, false),
+            (64, 2, false),
+            (32, 2, true),
+            (64, 2, true),
+            (32, 1, false),
+            (32, 4, false),
+        ]
+    };
     for (steps, slabs, compressed) in lanes {
         let name = format!("w{steps}_s{slabs}_c{}", usize::from(compressed));
         let clock = |i: usize| {

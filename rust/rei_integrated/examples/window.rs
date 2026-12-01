@@ -1,5 +1,5 @@
 use rei_integrated::{
-    cohort::run_matched_window,
+    cohort::run_matched_window_with,
     transport::{Case, Model},
     Result,
 };
@@ -20,10 +20,11 @@ fn main() -> Result<()> {
         8,
         32,
     )?;
-    run_matched_window(
+    run_matched_window_with(
         &m,
         0.16094371180792133,
         0.1615887759232985,
         std::path::Path::new(&a[2]),
+        a.get(3).is_some_and(|v| v == "fine"),
     )
 }
