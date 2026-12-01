@@ -11,3 +11,7 @@ R153의 REC fHe0.081884162234217과 AX08 fHe0.081301351709515 차이에 대해 �
 모든 clock은 pinned non-tilted AX08의 baryon proper time이고 각case z20에서 시작하는 elapsed time이다. Saved ne,nH,xe는 각각 ln(a) 선형보간되어 ne=nH*xe가 interpolation 후 최대1.865e-9 relative만큼 달랐다. 이를 수치기준을 넓혀 숨기지 않고 interpolation-product commutator로 분리했다. ZERO의 stored-density와 charge-reconstructed-density tau차이는-2.3693e-12이다.
 ## 남은 의무
 원 AX11 node는 PARTIAL_ADVANCE_NOT_ADMITTED,completion delta0. Full endpoint·전체 refinement·initial frequency/angle·비선형 누적오차가 남아 있다. 미래 partition이 실제로 발동하는 물리 영역과 adaptive horizon은 다음 판별대상이다. 이번 bounded extension 이후 추가 sweep는 하지 않았다. VigilODE/htt_base의 positive conservation, 오류항 분리, stage/clock ownership 방법을 사용했으며 외부 integrator 호출이나 native BE 교체는 없었다.
+
+## C10 종료
+
+C9 parent review는 38+6 diagnostic rows, 두 실행파일 bytes, 원래 native continuation과 charge/clock 해석을 확인하고 SCOPED_ACCEPT_WITH_ORIGINAL_NODE_OPEN으로 판정했다. R1–R10 후 C1–C10의 이번 연구 loop를 이 C10 metadata commit으로 닫는다. 원래 AX11의 admission은 열려 있다. Canonical research/ACTIVE_DAG_PROGRESS.json을 이번 delta로 연결하고 원래 AX11 evidence에 backlink 하나를 추가했으며 acceptance와 completion flag는 그대로다. 다음 입력과 미해결 의무는 NEXT.md, 단계별 push 증거는 coordinator REI.jsonl에 있다. C10에서는 새 simulation이나 삭제를 수행하지 않았다.
