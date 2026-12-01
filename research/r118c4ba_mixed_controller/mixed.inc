@@ -761,7 +761,10 @@ impl Driver {
   let nd=n-n0+absorbed+a.boundary_n-a.source_n;let ed=dthermal+dbind+u-u0+esc+a.boundary_u+tw+a.work-a.source_u-cmb;
   let phot_nd=n-n0+a.events.iter().sum::<f64>()+a.boundary_n-a.source_n;let phot_ud=u-u0+a.absorbed_u+a.boundary_u+a.work-a.source_u;
   let c=HHeModel::controlled_fixture();
-  assert!(nd.abs()<1e-8*(n0+a.source_n).max(1.));assert!(ed.abs()<1e-8*(u0+a.source_u).max(1.));
+  if nd.abs()>=1e-8*(n0+a.source_n).max(1.)||ed.abs()>=1e-8*(u0+a.source_u).max(1.){
+   eprintln!("C4BA_LEDGER_REFUSED {case} {name} Ndef={:.17e} Udef={:.17e} Nlim={:.17e} Ulim={:.17e} dthermal={:.17e} dbind={:.17e} u-u0={:.17e} esc={:.17e} bu={:.17e} tw={:.17e} pw={:.17e} su={:.17e} cmb={:.17e} max_newton={:.17e} counter={}",nd,ed,1e-8*(n0+a.source_n).max(1.),1e-8*(u0+a.source_u).max(1.),dthermal,dbind,u-u0,esc,a.boundary_u,tw,a.work,a.source_u,cmb,s.s.max_newton_residual,counter);
+   return Err(err("C4BA_LEDGER_REFUSED"));
+  }
   assert!(phot_nd.abs()<1e-9*(n0+a.source_n));assert!(phot_ud.abs()<1e-9*(u0+a.source_u));assert!((a.absorbed_u-a.heat-(0..3).map(|k|a.events[k]*c.threshold_ev[k]).sum::<f64>()).abs()<1e-9*(u0+a.source_u));
   assert!(s.max_stock_err==0.&&s.forecast.survival_rel<2e-12&&s.l.packets.iter().flatten().all(|p|p.0>=13.6&&p.1>=0.));
   write!(out,"{case},{name},{mode},{policy},{tol:.17e},{radtol:.17e},{eventtol:.17e},{sub},{nmu},{bins},{split},{accepted},{reject},{refused},{trial_starts},{counter},{k},{}",s.max_count).map_err(ioerr)?;

@@ -29,9 +29,10 @@ fn main(){
   (0,3,1e-6,1e-4,0.,0,10008,8,30006),
  ];
  for (mode,policy,tol,rt,et,split,sub,mu,bins) in lanes.drain(..){
-  match d.az_run(&s,&a[4],mode,policy,tol,rt,et,split,sub,mu,bins,&mut out,&mut tr){
-   Ok(())=>eprintln!("{} mode {} policy {} gas {} rad {} event {} split {} q {} mu {} bins {} complete",a[4],mode,policy,tol,rt,et,split,sub,mu,bins),
-   Err(e)=>{writeln!(fail,"{},{},{},{},{},{},{},{},{},{},{:?}",a[4],mode,policy,tol,rt,et,split,sub,mu,bins,e).unwrap();eprintln!("{} mode {} policy {} gas {} rad {} event {} split {} q {} mu {} bins {} refused {:?}",a[4],mode,policy,tol,rt,et,split,sub,mu,bins,e);}
+  match std::panic::catch_unwind(std::panic::AssertUnwindSafe(||d.az_run(&s,&a[4],mode,policy,tol,rt,et,split,sub,mu,bins,&mut out,&mut tr))){
+   Ok(Ok(()))=>eprintln!("{} mode {} policy {} gas {} rad {} event {} split {} q {} mu {} bins {} complete",a[4],mode,policy,tol,rt,et,split,sub,mu,bins),
+   Ok(Err(e))=>{writeln!(fail,"{},{},{},{},{},{},{},{},{},{},{:?}",a[4],mode,policy,tol,rt,et,split,sub,mu,bins,e).unwrap();eprintln!("{} mode {} policy {} gas {} rad {} event {} split {} q {} mu {} bins {} refused {:?}",a[4],mode,policy,tol,rt,et,split,sub,mu,bins,e);}
+   Err(_)=>{writeln!(fail,"{},{},{},{},{},{},{},{},{},{},PANIC_RETAINED",a[4],mode,policy,tol,rt,et,split,sub,mu,bins).unwrap();eprintln!("{} lane panic retained",a[4]);}
   }
   out.flush().unwrap();tr.flush().unwrap();fail.flush().unwrap();
  }
