@@ -1,0 +1,33 @@
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/cosmosapjw/worktrees/rei-rust-integrated-20261202/rust/rei_microphysics/src/axbi_covariant_driver.rs:416:18
+    |
+416 |                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+    |                  ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+416 -                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+416 +                 .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+    |
+
+warning: `rei_microphysics` (lib) generated 1 warning (run `cargo fix --lib -p rei_microphysics` to apply 1 suggestion)
+   Compiling rei_integrated v0.1.0 (/home/cosmosapjw/worktrees/rei-rust-integrated-20261202/rust/rei_integrated)
+error: unknown start of token: \
+ --> examples/history.rs:7:117
+  |
+7 | ...{return Err("source mode".into())}\n eprintln!("case={} q={} angular={...
+  |                                      ^
+
+error: expected one of `!`, `.`, `::`, `;`, `?`, `{`, `}`, or an operator, found `eprintln`
+ --> examples/history.rs:7:120
+  |
+7 | ...e".into())}\n eprintln!("case={} q={} angular={} source_cells={} nh0={...
+  |                  ^^^^^^^^ expected one of 8 possible tokens
+  |
+help: there is a keyword `fn` with a similar name
+  |
+7 |  m.source_mode=a.get(7).map(|x|x.parse().unwrap()).unwrap_or(1);if m.source_mode>2{return Err("source mode".into())}\fn eprintln!("case={} q={} angular={} source_cells={} nh0={:.17e} class_mom={:?}",a[1],n[0],n[1],n[2],m.nh0,m.source_mom);
+  |                                                                                                                      +
+
+error: could not compile `rei_integrated` (example "history") due to 2 previous errors
