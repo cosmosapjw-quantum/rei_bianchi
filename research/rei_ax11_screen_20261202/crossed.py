@@ -1,6 +1,7 @@
 """Audit all original signed receiver queries on the crossed 512/1024 by 8192/16384 rectangle."""
 import csv
 import gzip
+import io
 import json
 from pathlib import Path
 
@@ -61,7 +62,7 @@ def main():
             u=(x-h["xHII"][j-1])/(h["xHII"][j]-h["xHII"][j-1])
             a,t=(h[n][j-1]+u*(h[n][j]-h[n][j-1]) for n in ("a","time_s"))
             milestones[label][str(x)]={"a":float(a),"zbar":float(1/a-1),"proper_s":float(t)}
-    with gzip.open(D/"signed_fields.csv.gz","wt",newline="") as f:
+    with gzip.GzipFile(D/"signed_fields.csv.gz","wb",mtime=0) as gz, io.TextIOWrapper(gz,newline="") as f:
         out=csv.writer(f)
         out.writerow(["clock","coordinate","field","active","Dfine","time","cells","diagonal","mixed","pilot","uniform"])
         for name,dim in (("fixed_a","a"),("fixed_t","time_s")):
