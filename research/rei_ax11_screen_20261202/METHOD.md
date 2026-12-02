@@ -3,3 +3,7 @@
 ## C1
 
 Exact original stock, provider and H/He gas in receiver_cells::run_mode CASE nc nt 1 3 8 1. Baseline file hashes for all six trajectories were recomputed from bytes and verified against CELL_RESULTS.json. Each has its initial knot plus nt frames. Fixed-a and fixed-t response floors read from THREE_LEVEL.json (fractions 1e-7, electron fraction 1.243904055128545e-7 and temperature 0.01 K at fixed a). Per coordinate and field use the *finer* reference and the original strict 10% criterion. Screen comparison shares proper time, opacity and physical-angle receiver. Absolute polarization versus sign-scaled tangent residuals and quadrature/time refinement have separate columns.
+
+## C2
+
+Each rho(a), T(a), gamma and gas state is evolved by rust/rei_integrated/src/receiver_cells.rs::CellState::advance_peer. run_mode builds its time grid, calls the native microphysics, and enforces cumulative N, gas-plus-radiation U and photon U ledgers on every transition. Mode 1 preserves unchanged quadrature labels. Coordinate samples, zero/plus gas abundances and temperature in kelvins live in those CSVs. Use HII=xHII, HI=1-HII, HeI=1-HeII-HeIII, xe=xe (electrons per hydrogen); the evaluation coordinates are loaded from THREE_LEVEL.npz. The screen starts from two unit screen eigenvalues, not the gas fractions; atomic_feedback::parse checks its input proper-time history against the model. optical_screen::gain uses physical solid-angle measure and conserved-ray coordinates. Eulerian tangent uses the physical I2 and spin-Q receiver without that discrete gain.
