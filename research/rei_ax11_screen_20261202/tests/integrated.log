@@ -1,0 +1,52 @@
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/cosmosapjw/worktrees/rei-ax11-screen-20261202/rust/rei_microphysics/src/axbi_covariant_driver.rs:416:18
+    |
+416 |                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+    |                  ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+416 -                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+416 +                 .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+    |
+
+warning: `rei_microphysics` (lib) generated 1 warning (run `cargo fix --lib -p rei_microphysics` to apply 1 suggestion)
+   Compiling rei_integrated v0.1.0 (/home/cosmosapjw/worktrees/rei-ax11-screen-20261202/rust/rei_integrated)
+    Finished `release` profile [optimized] target(s) in 2.53s
+     Running unittests src/lib.rs (/home/cosmosapjw/.cache/rei_ax11_screen_20261202/target/release/deps/rei_integrated-e91c8eaf827463a4)
+
+running 5 tests
+test optical_screen::paired_tests::tangent_vacuum_and_sign_normalization ... ok
+test optical_screen::paired_tests::full_vacuum_finite_amplitude_and_linear_sign ... ok
+test optical_screen::paired_tests::full_frozen_slab_exact_and_stiff ... ok
+test optical_screen::paired_tests::rank_two_matches_native_gain_powers_at_finite_b ... ok
+test optical_screen::paired_tests::paired_nonconstant_history_adapts ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/physical.rs (/home/cosmosapjw/.cache/rei_ax11_screen_20261202/target/release/deps/physical-93369b93f9d3a3ef)
+
+running 6 tests
+test gaussian_positive_four_moments ... ok
+test source_and_single_step_conservation ... ok
+test finite_shear_nonidentifiability ... ok
+test atomic_source_ownership ... ok
+test memory_initial_term_and_composition ... ok
+test affine_limits_and_ledgers ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/receiver_cells.rs (/home/cosmosapjw/.cache/rei_ax11_screen_20261202/target/release/deps/receiver_cells-71151a9619263d2b)
+
+running 7 tests
+test isotropic_screen_is_exact_control ... ok
+test positive_moment_projection ... ok
+test spontaneous_ground_moments ... ok
+test actual_source_and_stock_ledger ... ok
+test combined_continuum_ff_live_ledger ... ok
+test actual_frozen_history_reverse ... ok
+test matched_seed_future_compression ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
