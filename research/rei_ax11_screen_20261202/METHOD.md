@@ -11,3 +11,7 @@ Each rho(a), T(a), gamma and gas state is evolved by rust/rei_integrated/src/rec
 ## C3
 
 For each coordinate g, form each PLUS or ZERO value by independent shape-preserving PCHIP on native knots (coordinates must lie inside both domains). Form signed D after interpolation and save every per-coordinate signed error for independent masks. For cross effects estimate M=(D_hh-D_hl)-(D_lh-D_ll) in native receiver units. Report relative M on the fine active mask, and split temporal, spectral, diagonal failures on the same mask. Cancellation is possible and a diagonal pass cannot certify either component. Error budgets include finite cell/time and their interaction, interpolation and roundoff; source substeps, angular mesh and atomic model are fixed.
+
+## C4
+
+Two independent cases run in parallel on the 24-thread workstation; each is serial in proper time. One missing corner consists of 2 x 16384 native accepted transitions from a0 to a1. Preserve raw trajectories losslessly compressed, exit, elapsed wall, resource and ledger diagnostics. Screen paired angle and tangent evolutions consume a prescribed history only after a valid source file exists. Reuse original three corners by verified hash. The new full response must be tested before interpreting the mixed term. No global source/atomic or physical tilt campaign in this node.
