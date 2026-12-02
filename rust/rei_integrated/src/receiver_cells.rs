@@ -432,6 +432,35 @@ pub fn run_mode(
     mode: usize,
     out: &mut impl Write,
 ) -> Result<()> {
+    let clock: Vec<_> = (0..=steps)
+        .map(|i| {
+            if i == steps {
+                A1
+            } else {
+                A0 * ((A1 / A0).ln() * i as f64 / steps as f64).exp()
+            }
+        })
+        .collect();
+    evolve_on_clock(m, ncell, nslab, order, mode, clock, out)
+}
+
+/// Evolve the same coupled radiation and gas state on a supplied dimensionless
+/// scale-factor clock. No special epoch or change of physical equations.
+pub fn evolve_on_clock(
+    m: &Model,
+    ncell: usize,
+    nslab: usize,
+    order: usize,
+    mode: usize,
+    mut clock: Vec<f64>,
+    out: &mut impl Write,
+) -> Result<()> {
+    if clock.first() != Some(&A0)
+        || clock.last() != Some(&A1)
+        || !clock.windows(2).all(|p| p[0].is_finite() && p[1] > p[0])
+    {
+        return Err("clock must increase from A0 to A1".into());
+    }
     let paired = mode == 6 || mode == 7;
     let aligned = mode == 7 || (3..=5).contains(&mode);
     let mode = if paired {
@@ -469,15 +498,6 @@ pub fn run_mode(
     let mut maxmemory = 0_f64;
     writeln!(out,"a,time_s,xHII,xHeII,xHeIII,xe,T,N,U,GammaH,GammaHeI,GammaHeII,sourceN,sourceU,Nres,Ures,photUres,tau_interval,rhs,crossings,maxRoot,maxSource,maxMemory,activeCells,maxNodes,fallback,maxRemap,maxReceiverJump,remaps").map_err(|e|e.to_string())?;
     let start = std::time::Instant::now();
-    let mut clock: Vec<_> = (0..=steps)
-        .map(|i| {
-            if i == steps {
-                A1
-            } else {
-                A0 * ((A1 / A0).ln() * i as f64 / steps as f64).exp()
-            }
-        })
-        .collect();
     if aligned {
         // Same union of ZERO/PLUS inverse-time and fixed-a targets for both
         // backgrounds: identical scale-factor clock, direct native samples.
