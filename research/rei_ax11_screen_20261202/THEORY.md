@@ -27,3 +27,7 @@ The dimensions are b,i,u,tau dimensionless, k,s inverse time. With b constant an
 ## R7. evaluate direct angular and exact polynomial checks
 
 Two off-axis test states (i,u)=(-0.08,0.0002),(0.02,-0.007), GL32 direct numerical projection of gain-minus-loss: maximum absolute mismatches in i,u were (5.87e-16,6.32e-16) and (3.61e-16,6.23e-16), respectively. Integrands use the physical angular variable directly and do not call the Rust moment recurrence. The projected polynomial is exactly of degree <=4 here; errors are floating arithmetic. The full angular and signed-history comparison is deferred to the selected coding stages.
+
+## R8. separate proved modes from empirical resolution
+
+The two scalar dampings and forcing are derived to first order in b for the stated screen and checked by direct quadrature. Neither small optical depth nor a weakly interacting gas is required. At finite shear the two-mode operator is a tangent and does not represent all angular powers. The mixed finite difference X is an exact identity of four numerical outputs; treating it as a truncation-error coefficient or fitting a single order before observing the rectangle would require extra assumptions. AX11 remains open from the 4e2d1a1 data.
