@@ -1,0 +1,111 @@
+\documentclass[aps,prd,reprint,onecolumn,nofootinbib]{revtex4-2}
+\usepackage{amsmath,graphicx}
+\newcommand{\HI}{\mathrm{H\,I}}
+\newcommand{\HII}{\mathrm{H\,II}}
+\newcommand{\kms}{\mathrm{km\,s^{-1}}}
+\newcommand{\fesc}{f_{\rm esc}}
+\newcommand{\Td}{T_{\rm dir}}
+\newcommand{\plot}[4][.95]{\par\begin{figure}[!ht]\centering\includegraphics[width=#1\linewidth]{fig/#2.pdf}\caption{#3}\label{fig:#4}\end{figure}\par}
+\begin{document}
+\title{Lyman-$\alpha$ transmission through a reionizing intergalactic medium\\ with anisotropic expansion}
+\author{Jiwon Park}\noaffiliation
+\date{December 3, 2026}
+\begin{abstract}
+The red damping wing of Lyman-$\alpha$ samples both the neutral hydrogen outside a galaxy's ionized surroundings and the expansion that carries photons away from resonance. I compute how these effects enter the same transmitted beam. At emission redshift 7, a red offset of $200\,\kms$ and a transparent inner path of 1 proper Mpc, axial and transverse transmission differ by 0.330 percentage points in a specified Bianchi~I model. Increasing the ionizing escape fraction from 0.20 to 0.25 raises isotropic transmission by 5.77 points. I trace the source response to the neutral history, identify the gas heating and cooling terms at a temperature reversal, and test the directional signal against changes in the radiation and chemistry solvers.
+\end{abstract}
+\maketitle
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+\setlength{\textfloatsep}{7pt plus 1pt minus 1pt}
+\section{A direct-beam experiment at redshift seven}
+A Lyman-$\alpha$ photon emitted redward of resonance can still scatter out of a galaxy's direct beam. The probability depends on how far the photon has redshifted before it reaches neutral intergalactic hydrogen \cite{miralda}. This is why damping wings can constrain the distance to neutral gas around high-redshift galaxies \cite{mason}. Here I ask how much a direction-dependent expansion rate changes the direct beam at a given distance to neutral gas.
+\plot{contact_figure}{From the ionization history to the spectrum. Left, the hydrogen and helium ionization states set the gas composition. Right, isotropic direct-beam transmission is shown for two ionizing escape fractions, alongside an enlarged directional comparison. The emitted photons cross a transparent region of 1 proper Mpc and encounter neutral hydrogen out to 10 proper Mpc.}{contact}
+At $u=+200\,\kms$ the reference isotropic (FLRW), axial and transverse beams transmit 0.67542, 0.67761 and 0.67432, respectively. Raising the ionizing escape fraction at fixed isotropic geometry gives 0.73312. The source shift is about 17.5 times the axial--transverse separation in this experiment. Both the direct beam and the assumed source line are accessible to calculation. Connecting them to a galaxy spectrum also requires the source environment and the aperture used to recover scattered light.
+\clearpage
+\section{Where does the damping wing form?}
+In the gas rest frame let $u=c(1-\nu_e/\nu_\alpha)>0$ denote the emitted red-side offset. The non-tilted axisymmetric Bianchi~I metric has signature $(-,+,+,+)$, with $a_\perp=a e^{-b}$ and $a_\parallel=a e^{2b}$. Conservation of the covariant spatial photon momenta gives the frequency along a ray \cite{fleury},
+\begin{align}
+ds^2&=-c^2dt^2+a_\perp^2(dx^2+dy^2)+a_\parallel^2 dz^2, &
+\frac{\nu(t)}{\nu_e}&=\frac{a_e}{a}\sqrt{(1-\mu_e^2)e^{2\Delta b}+\mu_e^2e^{-4\Delta b}} .
+\label{eq:geo}
+\end{align}
+Here $\mu_e$ is the axial direction cosine at emission and $\Delta b=b(t)-b(t_e)$. I prescribe $s=\dot b\propto a^{-3}$ and $H^2=H_{\rm FLRW}^2+s^2$, with $s/H_{\rm FLRW}=0.01$ at mean redshift $\bar z=20$ for the positive-shear case. At $\bar z=7$, $H\simeq859$ and $s\simeq2.02$ in $\kms\,\mathrm{Mpc}^{-1}$. For rest-frame path length $L=c(t-t_e)$, with absorbing gas between $B$ and $E$,
+\begin{align}
+ \Td(u,\mu_e)&=e^{-\tau_\alpha(u,\mu_e)}, &
+ \tau_\alpha&=\int_B^E n_{\rm H}x_{\HI}\,\sigma_{\rm V}(\nu,T_g)\,dL,&
+ \mathcal T_N&=\frac{\int W(u)\Td(u)\,du}{\int W(u)\,du}.\label{eq:tau}
+\end{align}
+The Voigt cross section includes natural and thermal broadening. Proper density times cross section times proper path length gives a dimensionless optical depth. $W$ weights emitted photons per unit velocity. At zero shear Eq.~(\ref{eq:geo}) gives $\nu/\nu_e=a_e/a$. Expanding at fixed gas history gives
+\begin{equation}
+T_{\parallel}-T_{\perp}=3T_0\int_B^E n_{\HI}\,\nu_0(\partial_\nu\sigma_{\rm V})_0\,\Delta b\,dL+O(\Delta b^2).
+\end{equation}
+Subscript 0 denotes isotropic propagation. An independent derivative of the Voigt function agrees with a symmetric finite difference of the ray integrator to $1.13\times10^{-12}$ in transmission across 96 tested frequencies. The cross section increases toward line center on the red wing. Positive shear therefore shifts axial photons farther from resonance and raises the axial throughput.
+\plot{cavity}{Axial transmission for four transparent inner path lengths at fixed outer boundary $E=10$ proper Mpc (left). The accumulated optical depth for $B=1$ proper Mpc (right) gives the distance where half of the attenuation exponent has built up. All distances are accumulated from the emitter.}{cavity}
+For $u=100$, 200 and $500\,\kms$, half of the axial optical depth accumulates by 1.869, 1.939 and 2.132 proper Mpc. At $+200\,\kms$ this is 0.939 proper Mpc beyond the first neutral gas. Extending $E$ from 10 to 20 proper Mpc lowers isotropic $\Td$ from 0.67542 to 0.66021 and raises the directional separation from 0.330 to 0.342 points. The measured half-depth and absolute throughput both depend on the path boundary.
+\clearpage
+\section{Which gas history sets the opacity?}
+At $\bar z=20$ the homogeneous gas has $x_{\HII}=2\times10^{-4}$, neutral helium, and $T_g=8.10$ K. A $50{,}000$ K blackbody photon-number spectrum truncated to 13.6--100 eV and a prescribed star-formation history set the escaping ionizing supply. Ionization, recombination and thermal evolution use the same proper-time clock through $\bar z=4$. In particular, $\fesc$ scales the ionizing photon supply. The illustrative emitted Lyman-$\alpha$ line remains fixed across the comparisons.
+\plot{abundances}{Abundances per baryon, $Y_i=n_i/(n_{\rm H}+4n_{\rm He})$. The reference histories are shown for hydrogen, helium and electrons. A matched-redshift residual resolves the electron response to both signs of two shear amplitudes. Opposite signs within each amplitude pair differ by less than $8\times10^{-15}$ electrons per baryon on this grid.}{ab}
+For hydrogen the local balance has the form
+\begin{equation}
+\dot x_{\HII}=x_{\HI}\bigl(\Gamma_{\HI}+n_e C_{\HI}\bigr)-n_e x_{\HII}\alpha_{\HII},\qquad x_{\HI}=1-x_{\HII}.
+\end{equation}
+The absorbed photon number fixes the photoionization rate $\Gamma_{\HI}$ per neutral atom. Collisional ionization $C_{\HI}$ and recombination $\alpha_{\HII}$ depend on the gas temperature. Electrons supplied by helium enter through $n_e$. This couples the neutral opacity in Eq.~(\ref{eq:tau}) to both the radiation field and the heat budget.
+\par The maximum absolute electron-abundance departures from FLRW are $4.99\times10^{-7}$ and $2.00\times10^{-6}$ for absolute initial shear ratios 0.005 and 0.010. This nearly even gas response contrasts with the linear directional frequency shift in Eq.~(\ref{eq:geo}). The isotropic thermal and chemical histories are more sensitive to the choice of source. At $\bar z=7$, raising $\fesc$ increases $x_{\HII}$ from 0.45985 to 0.56592. The resulting change in the neutral absorber density enters directly into Eq.~(\ref{eq:tau}).
+\begin{table}[!ht]\caption{Paired isotropic histories at three epochs. Temperatures are rounded to the nearest kelvin. The stronger source ionizes and heats the gas earlier, while the temperature ordering reverses later.}\begin{ruledtabular}\begin{tabular}{rrrrr}
+$\bar z$&$x_{\HII}$ ($\fesc=0.20$)&$x_{\HII}$ ($0.25$)&$T_g$ (K, $0.20$)&$T_g$ (K, $0.25$)\\
+10&0.11251&0.13929&3276&3909\\
+7&0.45985&0.56592&9383&10237\\
+5&0.999991&0.999994&10205&9248
+\end{tabular}\end{ruledtabular}\end{table}
+\clearpage
+\section{Source and thermal perturbations}
+Raising $\fesc$ from 0.20 to 0.25 advances half-ionization from $\bar z=6.847$ to 7.233. Raising the initial gas temperature from 8.10 to 20 K instead gives 6.847 at the quoted precision. The source perturbation first heats the gas by up to 1,075 K at $\bar z=7.62$. By $\bar z=4$ it has made the gas cooler by 479 K.
+\plot[.90]{sensitivity}{Differences from the same reference history on linear ordinates. Each column has its own scale, so the small initial-temperature effect remains visible next to the larger change in ionizing escape fraction. Positive temperature differences mean a warmer perturbed gas.}{sens}
+\plot[.87]{rkte_feedback}{Coupled sensitivity to replacing the hydrogen free--free coefficient. The replacement integrates the RKTE hydrogen continuum kernel over the thermal emissivity weight. Helium retains its native coefficient. The marked changes at $\bar z=7$ are propagated through the Lyman-$\alpha$ ray.}{ff}
+At $12{,}000$ K the hydrogen Gaunt factor from the RKTE implementation of the van Hoof tables \cite{gaunt} is 1.2770, compared with the native 1.2735. Re-evolving gas and radiation lowers $T_g$ at $\bar z=7$ by 0.139 K and raises $x_{\HI}$ by $4.20\times10^{-7}$ at $\fesc=0.20$. Retracing the $+200\,\kms$ ray lowers $\Td$ by $2.24\times10^{-5}$ percentage points. At $\fesc=0.25$ the shift is $-3.71\times10^{-5}$ points. 
+\clearpage
+\section{What reverses the temperature difference?}
+For a nonrelativistic monatomic gas define $\chi=n_{\rm particles}/n_{\rm H}$, counting nuclei and free electrons. Applying the first law to the thermal energy per H nucleus, $(3/2)k_{\rm B}\chi T_g$, gives
+\begin{equation}
+\dot T_g=-2HT_g-\frac{T_g}{\chi}\dot\chi+
+\frac{2}{3k_{\rm B}\chi n_{\rm H}}\biggl[\sum_i\mathcal H_i-\sum_j\Lambda_j\biggr].\label{eq:heat}
+\end{equation}
+Here $\mathcal H_i$ and $\Lambda_j$ are powers per proper volume. The first two terms describe expansion and the changing number of thermal particles per nucleus. The three photoheating terms use the excess energy of photons absorbed by H~I, He~I and He~II. Collisional ionization and excitation, radiative and dielectronic recombination, free--free emission and Compton exchange supply the other microphysical terms. The model uses primordial atomic and cooling rates drawn from the adopted chemistry implementation \cite{grackle}. I recorded each accepted thermal update for three gas histories at two joint time--energy resolutions. The 17 terms reconstruct each cumulative temperature history to within $10^{-8}$ K.
+\plot{thermal}{Thermal response when $\fesc$ rises from 0.20 to 0.25. Local differences in heating or cooling at the temperature crossing are in K/Myr. The accumulated contributions from initialization to that event are in thousands of kelvin. A positive rate difference can mean either more heating or weaker cooling. The plotted groups account for all 17 terms.}{thermal}
+At $\bar z=5.83786$ both histories reach $12{,}031$ K, with $x_{\HII}=0.999954$ for the stronger source and 0.897144 for the reference. The stronger source now has fewer neutral absorbers. Its instantaneous H~I photoheating is lower by $58.96\ \mathrm{K\,Myr^{-1}}$ and helium photoheating by $5.21\ \mathrm{K\,Myr^{-1}}$. Slower particle dilution and weaker collisional excitation offset these changes by 16.51 and $13.36\ \mathrm{K\,Myr^{-1}}$, respectively. The net temperature-rate difference is $-35.34\ \mathrm{K\,Myr^{-1}}$.
+\par Through the crossing the stronger source has supplied an additional 3,672 K in H/He photoheating. Enhanced Compton losses ($-1{,}386$ K), expansion ($-1{,}092$ K), particle dilution ($-623$ K) and smaller terms offset this gain. The 20 K initial-temperature perturbation crosses its reference at $\bar z=5.668$. Expansion and Compton exchange contribute $-8.58$ and $-1.98$ K to its accumulated temperature difference. These contributions account for the actual trajectories. Removing a channel and re-evolving the gas would measure its feedback on the other channels as well.
+\clearpage
+\section{Spatial variation and scattered light}
+I propagated rays through a collisionless particle--mesh realization started from a CLASS matter power spectrum at $z=49$ and evolved to $z=7$ with RKTE deposition and leapfrog kernels. Gas traces matter and the frequency offset includes the emitter--gas relative line-of-sight peculiar velocity. Two neutral fields carry the same neutral mass. Rotating only the velocity gradient at fixed skewer isolates the imposed directional response on this isotropic matter realization.
+\plot[.85]{spatial}{Distributions of direct-beam transmission from 192 common origins in one $64^3$ realization. Neutral fractions are uniform (left) or assigned first to low-density cells (right). Center lines give medians and dotted boundaries the empirical 10th and 90th percentiles. The same axes apply in both panels.}{spatial}
+At $+200\,\kms$, the medians are 0.670 and 0.668, while the 90th percentiles are 0.725 and 0.846. The median $|T_{128^3}-T_{64^3}|$ at matched origins is 0.0145 and 0.0472, respectively. The tails retain sensitivity to morphology and spatial resolution.
+\plot[.85]{scattering}{An independent cold-wing scattering calculation anchored at $\bar z=16.006$. All spectra are normalized to all emitted packets. The right panel compares the angular quadrupole with its analytic expectation. Error bars denote one Monte Carlo standard error.}{scatt}
+I tracked 131,072 packets per case in uniform gas with a local linear velocity gradient and coherent, isotropic wing scattering \cite{loeb}. A projected aperture of radius 0.261 proper Mpc recovers 26.37\% of emitted photons in the gas-shear case. In the full-aperture spectrum 9.16\% lie outside the displayed bins. The quadrupole is $0.00384\pm0.00124$ against an analytic 0.00292. The larger-gradient stress test differs by $-3.06$ standard errors. In this infinite-flow approximation 8.82\% of last gas-frame offsets exceed $0.1c$. Predicting the aperture spectrum at $z=7$ would require scattering through that epoch's own evolving gas.
+\clearpage
+\section{Which parts of the numerical calculation converge?}
+\input{solver_text}
+\plot[.89]{solver}{Refinement of the signed native gas-history responses on matched scale-factor and proper-time samples. The comparison uses the original field-specific activity floors and the original 10\% tolerance. Relative errors refer to active entries.}{solver}
+\input{imex_text}
+\plot[.85]{refinement}{Direct-beam sensitivity to refining the ionizing spectrum that generates the gas history. The tests compare three emitted offsets at fixed temporal resolution. Absolute transmission and the axial--transverse difference have independent ordinates.}{refine}
+\input{ray_text}
+\clearpage
+\section{From one red-side photon to an emitted line}
+A galaxy supplies a distribution of emitted frequencies. I apply Eq.~(\ref{eq:tau}) to the fiducial gas histories and identical intrinsic Gaussian photon profiles restricted to $0\le u\le1000\,\kms$. Table~\ref{tab:profile} gives the dependence on the intrinsic line center at fixed Gaussian width $80\,\kms$. Changing the spectral quadrature from 48 to 96 nodes changes the tabulated fractions by at most $4.3\times10^{-13}$.
+\begin{table}[!ht]\caption{Transmitted photon fractions for the two ionizing escape fractions on isotropic rays. The last two columns give the full and linearized axial--transverse difference at $\fesc=0.20$. Differences are in percentage points (pp).}\label{tab:profile}\begin{ruledtabular}\begin{tabular}{rrrrrr}
+Center ($\kms$)&$\mathcal T_{N,0.20}$&$\mathcal T_{N,0.25}$&Source shift (pp)&Direction (pp)&Linear (pp)\\
+100&0.64897&0.71014&6.117&0.366&0.367\\
+200&0.67451&0.73227&5.775&0.331&0.332\\
+400&0.72376&0.77446&5.070&0.267&0.267
+\end{tabular}\end{ruledtabular}\end{table}
+\plot{line_profile}{Photon number per emitted photon per $\kms$ for a line centered at $200\,\kms$. Left, emitted and direct profiles for isotropic propagation at $\fesc=0.20$. Middle, additional photons transmitted when $\fesc$ rises to 0.25. Right, the axial minus transverse photon density. Each labeled ordinate has its own scale. Integrating the two difference profiles gives the middle row of Table~\ref{tab:profile}.}{line}
+Exchanging the neutral and thermal histories separately on the same FLRW ray, and averaging the two exchange orders, attributes $+0.05775425$ in transmitted fraction to the neutral history and $-0.00000180$ to direct thermal broadening in the middle row. The neutral term includes the influence of temperature on the prior chemistry. In this experiment the source mainly changes the number of absorbers encountered. Directional expansion changes the frequency at which those absorbers see the photon.
+\par The next observational test is whether that directional dependence survives a source-selected distribution of first-neutral distances and peculiar velocities. It requires matched galaxy samples, intrinsic lines and aperture-dependent recovery. The imposed shear amplitude here sets a response scale. Inferring cosmological anisotropy requires a background consistent with independent constraints and a likelihood for observed spectra.
+\begin{thebibliography}{6}
+\bibitem{miralda} J. Miralda-Escud\'e, Astrophys. J. \textbf{501}, 15 (1998).
+\bibitem{mason} C. A. Mason, Z. Chen, D. P. Stark, T. Y. Lu, M. Topping, and M. Tang, Astron. Astrophys. \textbf{705}, A114 (2026).
+\bibitem{fleury} P. Fleury, C. Pitrou, and J.-P. Uzan, Phys. Rev. D \textbf{91}, 043511 (2015).
+\bibitem{gaunt} P. A. M. van Hoof \textit{et al.}, Mon. Not. R. Astron. Soc. \textbf{444}, 420 (2014) and \textbf{449}, 2112 (2015).
+\bibitem{grackle} B. D. Smith \textit{et al.}, Mon. Not. R. Astron. Soc. \textbf{466}, 2217 (2017).
+\bibitem{loeb} A. Loeb and G. B. Rybicki, Astrophys. J. \textbf{524}, 527 (1999).
+\end{thebibliography}
+\end{document}

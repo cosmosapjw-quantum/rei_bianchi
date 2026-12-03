@@ -1,0 +1,259 @@
+--- a/rust/rei_integrated/Cargo.toml
++++ b/rust/rei_integrated/Cargo.toml
+@@ -8,4 +8,7 @@
+ [dependencies]
+ rei_microphysics = { path = "../rei_microphysics" }
+ 
++[features]
++vig-imex = []
++
+ [workspace]
+--- a/rust/rei_integrated/src/evolution.rs
++++ b/rust/rei_integrated/src/evolution.rs
+@@ -9,6 +9,9 @@
+     HHeModel,
+ };
+ use std::io::Write;
++#[cfg(feature = "vig-imex")]
++#[path = "vig_imex.rs"]
++mod vig_imex;
+ #[derive(Clone, Debug)]
+ pub struct FfState {
+     pub spectrum: SpectralFf,
+@@ -54,6 +57,10 @@
+     pub absorbed_u: f64,
+     pub old_abs: f64,
+     pub new_abs: f64,
++    #[cfg(feature = "vig-imex")]
++    pub previous_compton_erg_per_h_s: f64,
++    #[cfg(feature = "vig-imex")]
++    pub previous_interval_s: f64,
+ }
+ #[derive(Clone, Debug)]
+ pub struct State {
+@@ -94,6 +101,9 @@
+ fn state_vec(g: IgmGasState) -> Result<[f64; 4]> {
+     Ok([g.fractions[0], g.fractions[1], g.fractions[2], w(g)?])
+ }
++#[cfg(feature = "vig-imex")]
++use vig_imex::solve4;
++#[cfg(not(feature = "vig-imex"))]
+ fn solve4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) -> Result<[f64; 4]> {
+     for k in 0..4 {
+         let p = (k..4)
+@@ -119,10 +129,15 @@
+     Ok(x)
+ }
+ fn norm(r: [f64; 4], x0: [f64; 4], x: [f64; 4]) -> f64 {
++    let scale = x0[3].abs().max(x[3].abs()).max(1e-6);
++    #[cfg(feature = "vig-imex")]
++    let ew = vig_imex::scaled_error_component(r[3], scale).abs();
++    #[cfg(not(feature = "vig-imex"))]
++    let ew = r[3].abs() / scale;
+     r[0].abs()
+         .max(r[1].abs())
+         .max(r[2].abs())
+-        .max(r[3].abs() / x0[3].abs().max(x[3].abs()).max(1e-6))
++        .max(ew)
+ }
+ impl Model {
+     pub fn initial_state(&self) -> Result<State> {
+@@ -206,6 +221,21 @@
+         let nh = self.nh0 / mid.a.powi(3);
+         let c = HHeModel::controlled_fixture();
+         let chi = c.threshold_ev;
++        // Variable-step explicit AB2 at the midpoint, in the Lagrangian energy
++        // coordinate w per H. Forward Euler starts the two-step method.
++        // With spectral free-free enabled keep the existing native split.
++        #[cfg(feature = "vig-imex")]
++        let compton = if ff_snapshot.is_none() {
++            let nold = self.nh0 / old.p.a.powi(3);
++            let old_rhs = cv(AxbiProvider.point(&old.gas, nold, FHE*nold, 0.,
++                                               2.7255/old.p.a, Default::default()))?.rhs;
++            let start = old_rhs.cmb_to_gas_erg_cm3_s / nold;
++            let midrate = if old.l.previous_interval_s > 0. {
++                start + 0.5 * dt / old.l.previous_interval_s
++                      * (start - old.l.previous_compton_erg_per_h_s)
++            } else { start };
++            Some((start, midrate))
++        } else { None };
+         let mut rhs_count = 0usize;
+         let mut eval = |x: [f64; 4]| -> Result<(
+             [f64; 4],
+@@ -219,6 +249,17 @@
+             let r = evaluate(&old.n, slabs, mg.fractions, dt, chi)?;
+             let mut p =
+                 cv(AxbiProvider.point(&mg, nh, FHE * nh, 0., 2.7255 / mid.a, r.photo()))?.rhs;
++            #[cfg(feature = "vig-imex")]
++            if let Some((_, extrapolated)) = compton {
++                let rate = extrapolated * nh;
++                let change = rate - p.cmb_to_gas_erg_cm3_s;
++                let eos = cv(mg.eos(nh, FHE * nh))?;
++                p.cmb_to_gas_erg_cm3_s = rate;
++                p.thermal_micro_erg_cm3_s += change;
++                p.w_dt_erg_per_h_s += change / nh;
++                p.temperature_dt_k_s += 2. * change / (3. * c.kb_erg_k
++                                          * (nh + FHE * nh + eos.electron_density_cm3));
++            }
+             let mut spec = None;
+             if let Some(f) = &ff_snapshot {
+                 let [x, y, z] = mg.fractions;
+@@ -290,6 +331,11 @@
+         let chem = gas(x)?;
+         let g = cv(chem.adiabatic_to(mid.a, to))?;
+         let mut l = old.l;
++        #[cfg(feature = "vig-imex")]
++        if let Some((rate, _)) = compton {
++            l.previous_compton_erg_per_h_s = rate;
++            l.previous_interval_s = dt;
++        }
+         let events = p.photo_events_cm3_s.map(|e| e * dt / nh);
+         let absorbed = sum(events);
+         let eu = p.photo_input_erg_cm3_s * dt / (nh * c.ev_erg);
+--- a/rust/rei_integrated/src/future.rs
++++ b/rust/rei_integrated/src/future.rs
+@@ -64,6 +64,10 @@
+         absorbed_u: scalar(s, "absorbed_u")?,
+         old_abs: scalar(s, "old_abs")?,
+         new_abs: scalar(s, "new_abs")?,
++        #[cfg(feature = "vig-imex")]
++        previous_interval_s: 0.,
++        #[cfg(feature = "vig-imex")]
++        previous_compton_erg_per_h_s: 0.,
+     };
+     let st = State {
+         p: Point {
+--- /dev/null
++++ b/rust/rei_integrated/src/vig_imex.rs
+@@ -0,0 +1,107 @@
++//! VigilODE MIT-licensed numerical kernels, revision 27840896398b03efe64ba6f3da196741b3421047
++
++//! Error signature adapted to the REI crate. Both LU bodies use dense extents in this adapter.
++
++pub fn scaled_error_component(error: f64, scale: f64) -> f64 {
++    if scale == 0.0 {
++        if error == 0.0 { 0.0 } else { f64::INFINITY }
++    } else {
++        error / scale
++    }
++}
++
++fn lu_in_place(
++    a: &mut [f64],
++    n: usize,
++    pivots: &mut [usize],
++    row_end: &mut [usize],
++    l_start: &mut [usize],
++) -> crate::Result<()> {
++    for k in 0..n {
++        let mut p = k;
++        let mut max = a[k * n + k].abs();
++        for i in k + 1..n {
++            let v = a[i * n + k].abs();
++            if v > max {
++                max = v;
++                p = i;
++            }
++        }
++        if !(max > 0.0 && max.is_finite()) {
++            return Err(format!(
++                "RODAS5P fast LU: singular or non-finite pivot at column {k}"
++            ));
++        }
++        pivots[k] = p;
++        if p != k {
++            // Both rows are zero beyond their ends; the pivot row reaches
++            // column k, so this span covers their multipliers as well.
++            let span = row_end[k].max(row_end[p]) + 1;
++            for j in 0..span {
++                a.swap(k * n + j, p * n + j);
++            }
++            row_end.swap(k, p);
++            l_start.swap(k, p);
++        }
++        let pivot_end = row_end[k];
++        let (top, bottom) = a.split_at_mut((k + 1) * n);
++        let pivot_row = &top[k * n + k..k * n + pivot_end + 1];
++        let pivot = pivot_row[0];
++        for (offset, row) in bottom.chunks_exact_mut(n).enumerate() {
++            if row[k] == 0.0 {
++                continue;
++            }
++            let i = k + 1 + offset;
++            let l = row[k] / pivot;
++            row[k] = l;
++            l_start[i] = l_start[i].min(k);
++            for (x, r) in row[k + 1..=pivot_end].iter_mut().zip(&pivot_row[1..]) {
++                *x -= l * r;
++            }
++            row_end[i] = row_end[i].max(pivot_end);
++        }
++    }
++    Ok(())
++}
++
++fn lu_solve_in_place(
++    lu: &[f64],
++    n: usize,
++    pivots: &[usize],
++    row_end: &[usize],
++    l_start: &[usize],
++    b: &mut [f64],
++) {
++    for (k, &p) in pivots.iter().enumerate().take(n) {
++        b.swap(k, p);
++    }
++    for i in 0..n {
++        let start = l_start[i].min(i);
++        let row = &lu[i * n + start..i * n + i];
++        let mut sum = b[i];
++        for (l, x) in row.iter().zip(&b[start..i]) {
++            sum -= l * x;
++        }
++        b[i] = sum;
++    }
++    for i in (0..n).rev() {
++        let end = row_end[i];
++        let row = &lu[i * n + i..i * n + end + 1];
++        let mut sum = b[i];
++        for (u, x) in row[1..].iter().zip(&b[i + 1..=end]) {
++            sum -= u * x;
++        }
++        b[i] = sum / row[0];
++    }
++}
++
++
++pub fn solve4(a: [[f64; 4]; 4], mut b: [f64; 4]) -> crate::Result<[f64; 4]> {
++    let mut matrix: [f64; 16] = std::array::from_fn(|i| a[i / 4][i % 4]);
++    let mut pivots = [0; 4];
++    let mut row_end = [3; 4];
++    let mut l_start = [0; 4];
++    lu_in_place(&mut matrix, 4, &mut pivots, &mut row_end, &mut l_start)?;
++    lu_solve_in_place(&matrix, 4, &pivots, &row_end, &l_start, &mut b);
++    Ok(b)
++}
+--- /dev/null
++++ b/rust/rei_integrated/src/VIGILODE_LICENSE
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 cosmosapjw-quantum
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
