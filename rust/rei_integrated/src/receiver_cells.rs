@@ -96,6 +96,63 @@ pub fn project_mass(x: &[f64], weights: &[f64], n: f64, mean: f64) -> Result<Vec
     }
     Err("positive moment tilt nonconvergence".into())
 }
+/// Preserve both moments separately on each old-time Verner fit interval.
+const THRESHOLD_CLASS_MODE: usize = 8;
+
+fn remap_by_threshold(
+    q: &mut Vec<(f64, f64)>,
+    vals: &mut Vec<f64>,
+    active: &[usize],
+    previous: &[(f64, f64, f64)],
+    lo: f64,
+    hi: f64,
+    d0: f64,
+) -> Result<usize> {
+    let mut fallbacks = 0;
+    for band in CUT.windows(2) {
+        let within = |node: f64| {
+            let energy = node * d0;
+            energy >= band[0] && energy < band[1]
+        };
+        let selected: Vec<_> = active.iter().copied().filter(|&i| within(q[i].0)).collect();
+        let mut mass = 0.;
+        let mut moment = 0.;
+        for &(node, _, count) in previous {
+            if count > 0. && within(node) {
+                mass += count;
+                moment += count * node;
+            }
+        }
+        if mass == 0. {
+            continue;
+        }
+        let center = moment / mass;
+        let x: Vec<_> = selected
+            .iter()
+            .map(|&i| (q[i].0 - lo) / (hi - lo))
+            .collect();
+        let weights: Vec<_> = selected.iter().map(|&i| q[i].1 / (hi - lo)).collect();
+        match project_mass(&x, &weights, mass, (center - lo) / (hi - lo)) {
+            Ok(projected) => {
+                for (&i, count) in selected.iter().zip(projected) {
+                    vals[i] = count;
+                }
+            }
+            Err(_) => {
+                // This label transports old stock and has zero emission quadrature weight.
+                // Its invariant momentum preserves the old band's number and energy.
+                if !center.is_finite() || !(lo..=hi).contains(&center) {
+                    return Err(format!("invalid opacity-band mean {center:e}"));
+                }
+                q.push((center, 0.));
+                vals.push(mass);
+                fallbacks += 1;
+            }
+        }
+    }
+    Ok(fallbacks)
+}
+
 pub struct CellState {
     pub state: State,
     pub stock: Vec<Stock>,
@@ -307,28 +364,36 @@ impl CellState {
                             .filter(|(_, v)| active(v.0))
                             .map(|(i, _)| i)
                             .collect();
-                        let x: Vec<_> = idx.iter().map(|&i| (q[i].0 - lo) / (hi - lo)).collect();
-                        let weights: Vec<_> = idx.iter().map(|&i| q[i].1 / (hi - lo)).collect();
-                        let v = project_mass(&x, &weights, stock.n, (mean - lo) / (hi - lo));
-                        match v {
-                            Ok(v) => {
-                                for (&i, &n) in idx.iter().zip(&v) {
-                                    vals[i] = n;
+                        if self.mode == THRESHOLD_CLASS_MODE {
+                            fallback +=
+                                remap_by_threshold(&mut q, &mut vals, &idx, prev, lo, hi, d0)?;
+                        } else {
+                            let x: Vec<_> =
+                                idx.iter().map(|&i| (q[i].0 - lo) / (hi - lo)).collect();
+                            let weights: Vec<_> = idx.iter().map(|&i| q[i].1 / (hi - lo)).collect();
+                            let v = project_mass(&x, &weights, stock.n, (mean - lo) / (hi - lo));
+                            match v {
+                                Ok(v) => {
+                                    for (&i, &n) in idx.iter().zip(&v) {
+                                        vals[i] = n;
+                                    }
                                 }
-                            }
-                            Err(_) => {
-                                // Exact point-mass fallback for an extreme mean not
-                                // representable on the positive quadrature support.
-                                if !(mean >= lo
-                                    && mean <= hi
-                                    && mean * d0 >= CUT[0]
-                                    && mean * d0 <= CUT[3])
-                                {
-                                    return Err(format!("stock mean outside active hull {mean:e}"));
+                                Err(_) => {
+                                    // Exact point-mass fallback for an extreme mean not
+                                    // representable on the positive quadrature support.
+                                    if !(mean >= lo
+                                        && mean <= hi
+                                        && mean * d0 >= CUT[0]
+                                        && mean * d0 <= CUT[3])
+                                    {
+                                        return Err(format!(
+                                            "stock mean outside active hull {mean:e}"
+                                        ));
+                                    }
+                                    q.push((mean, 0.));
+                                    vals.push(stock.n);
+                                    fallback += 1;
                                 }
-                                q.push((mean, 0.));
-                                vals.push(stock.n);
-                                fallback += 1;
                             }
                         }
                     }
@@ -486,7 +551,7 @@ pub fn evolve_on_clock(
     } else {
         None
     };
-    if mode > 2 {
+    if mode > 2 && mode != THRESHOLD_CLASS_MODE {
         return Err("mode".into());
     }
     let mut s = CellState::new(m, ncell)?;
@@ -625,4 +690,43 @@ pub fn run(
     out: &mut impl Write,
 ) -> Result<()> {
     run_mode(m, ncell, steps, nslab, order, 0, out)
+}
+
+#[cfg(test)]
+mod threshold_class_tests {
+    use super::*;
+
+    #[test]
+    fn class_number_and_moment_survive_an_edge_remap() {
+        // One cell straddles the 24.59 eV He I edge. Above-edge stock
+        // falls outside the new above-edge node hull and uses a point carrier.
+        let old = [(24.1, 0.2, 1.), (24.5, 0.2, 3.), (24.8, 0.2, 2.)];
+        let mut q = vec![(24.05, 0.2), (24.55, 0.2), (24.92, 0.2), (24.97, 0.2)];
+        let mut stock = vec![0.; q.len()];
+        let active = [0, 1, 2, 3];
+        assert_eq!(
+            remap_by_threshold(&mut q, &mut stock, &active, &old, 24., 25., 1.).unwrap(),
+            1
+        );
+        assert!(stock.iter().all(|&n| n >= 0.));
+        for band in CUT.windows(2) {
+            let in_band = |e: f64| e >= band[0] && e < band[1];
+            let moment = |power: i32| {
+                let a: f64 = old
+                    .iter()
+                    .filter(|p| in_band(p.0))
+                    .map(|p| p.2 * p.0.powi(power))
+                    .sum();
+                let b: f64 = q
+                    .iter()
+                    .zip(&stock)
+                    .filter(|(p, _)| in_band(p.0))
+                    .map(|(p, n)| n * p.0.powi(power))
+                    .sum();
+                (a - b).abs()
+            };
+            assert!(moment(0) < 2e-14 && moment(1) < 2e-13);
+        }
+        assert_eq!(q.last().unwrap().1, 0.);
+    }
 }
