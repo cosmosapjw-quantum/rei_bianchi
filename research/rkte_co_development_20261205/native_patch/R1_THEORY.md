@@ -27,3 +27,7 @@ Take μ=(δ₁+δ₃)/2, ν=δ₂, R=E². Rational arithmetic gives N=1,m=2,V_μ
 ## R7 · Derive the temporal discrimination test
 
 The linear extrapolant through previous accepted start rates c_{n-1},c_n evaluated at midpoint gives c*=c_n+h_n(c_n−c_{n-1})/(2h_{n-1}). For smooth c the extrapolation error is bounded by (h_n/2)(h_n/2+h_{n-1}) sup|c''|/2. A restart with no valid history uses the archive's one-sample starter. To test an IMEX candidate x*, substitute native Compton evaluated at its actual midpoint. The thermal full-midpoint defect in eV/H is h(c*−c_mid)/ev_erg. Other residual entries use identical physics. A small normalized residual certifies this discrete equation defect only, with no inferred global state/observable bound absent stability. Reject a bad trial from immutable old state and solve the full native midpoint equations.
+
+## R8 · Set the uptake and science decision
+
+Adopt threshold mode 8 and original fixed IMEX as explicit numerical options subject to exact smoke and native regressions. Default receiver mode 1 remains its previous operator. The optional adaptive split/implicit path uses only local defect/solver failure for the decision and never selects spectral physics by epoch. The thermal output hook is deferred as a separate diagnostic, and H II Gaunt replacement stays a distinct opt-in research closure, since it changes the physical RHS. The receiver bound is a derived conditional estimate; the project has supplied neither a certified supremum for every Verner band/angle nor a coupled evolution stability constant.
