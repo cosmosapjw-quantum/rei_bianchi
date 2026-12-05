@@ -1,5 +1,10 @@
 # rei_bianchi
 
+## Current coordinated development — 5 December 2026
+
+The active BASS–REC–REI development entry is [the RKTE co-development plan](docs/plans/2026-12-05-rkte-co-development.md), with the mathematical extension in [Dossier XV](docs/dossier/Dossier_XV_REI_RKTE_Extension.tex). It is based on publication commit `0fbf72b0accc513b4863496e03662475c4302678`; the packaged threshold/IMEX/thermal changes and the default native solver are distinguished explicitly. The original AX00–AX16 evidence count remains **10 accepted of 17**. This planning revision does not admit new physics. The historical microstep and earlier spectral-status records below retain their original scope; current scoped results are summarized in `research/igm_lya_reionization_20261202/upgrade/RESEARCH_STATUS.md`.
+
+
 Durable development and backup repository for extending homogeneous
 reionization and CMB transfer to nonlinear, finite-tilt Bianchi cosmologies.
 
