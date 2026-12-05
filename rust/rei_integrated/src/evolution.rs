@@ -9,6 +9,9 @@ use rei_microphysics::{
     HHeModel,
 };
 use std::io::Write;
+#[cfg(feature = "vig-imex")]
+#[path = "vig_imex.rs"]
+mod vig_imex;
 #[derive(Clone, Debug)]
 pub struct FfState {
     pub spectrum: SpectralFf,
@@ -54,6 +57,10 @@ pub struct Ledger {
     pub absorbed_u: f64,
     pub old_abs: f64,
     pub new_abs: f64,
+    #[cfg(feature = "vig-imex")]
+    pub previous_compton_erg_per_h_s: f64,
+    #[cfg(feature = "vig-imex")]
+    pub previous_interval_s: f64,
 }
 #[derive(Clone, Debug)]
 pub struct State {
@@ -94,6 +101,9 @@ fn gas(x: [f64; 4]) -> Result<IgmGasState> {
 fn state_vec(g: IgmGasState) -> Result<[f64; 4]> {
     Ok([g.fractions[0], g.fractions[1], g.fractions[2], w(g)?])
 }
+#[cfg(feature = "vig-imex")]
+use vig_imex::solve4;
+#[cfg(not(feature = "vig-imex"))]
 fn solve4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) -> Result<[f64; 4]> {
     for k in 0..4 {
         let p = (k..4)
@@ -119,10 +129,15 @@ fn solve4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) -> Result<[f64; 4]> {
     Ok(x)
 }
 fn norm(r: [f64; 4], x0: [f64; 4], x: [f64; 4]) -> f64 {
+    let scale = x0[3].abs().max(x[3].abs()).max(1e-6);
+    #[cfg(feature = "vig-imex")]
+    let ew = vig_imex::scaled_error_component(r[3], scale).abs();
+    #[cfg(not(feature = "vig-imex"))]
+    let ew = r[3].abs() / scale;
     r[0].abs()
         .max(r[1].abs())
         .max(r[2].abs())
-        .max(r[3].abs() / x0[3].abs().max(x[3].abs()).max(1e-6))
+        .max(ew)
 }
 impl Model {
     pub fn initial_state(&self) -> Result<State> {
@@ -206,6 +221,21 @@ impl Model {
         let nh = self.nh0 / mid.a.powi(3);
         let c = HHeModel::controlled_fixture();
         let chi = c.threshold_ev;
+        // Variable-step explicit AB2 at the midpoint, in the Lagrangian energy
+        // coordinate w per H. Forward Euler starts the two-step method.
+        // With spectral free-free enabled keep the existing native split.
+        #[cfg(feature = "vig-imex")]
+        let compton = if ff_snapshot.is_none() {
+            let nold = self.nh0 / old.p.a.powi(3);
+            let old_rhs = cv(AxbiProvider.point(&old.gas, nold, FHE*nold, 0.,
+                                               2.7255/old.p.a, Default::default()))?.rhs;
+            let start = old_rhs.cmb_to_gas_erg_cm3_s / nold;
+            let midrate = if old.l.previous_interval_s > 0. {
+                start + 0.5 * dt / old.l.previous_interval_s
+                      * (start - old.l.previous_compton_erg_per_h_s)
+            } else { start };
+            Some((start, midrate))
+        } else { None };
         let mut rhs_count = 0usize;
         let mut eval = |x: [f64; 4]| -> Result<(
             [f64; 4],
@@ -219,6 +249,17 @@ impl Model {
             let r = evaluate(&old.n, slabs, mg.fractions, dt, chi)?;
             let mut p =
                 cv(AxbiProvider.point(&mg, nh, FHE * nh, 0., 2.7255 / mid.a, r.photo()))?.rhs;
+            #[cfg(feature = "vig-imex")]
+            if let Some((_, extrapolated)) = compton {
+                let rate = extrapolated * nh;
+                let change = rate - p.cmb_to_gas_erg_cm3_s;
+                let eos = cv(mg.eos(nh, FHE * nh))?;
+                p.cmb_to_gas_erg_cm3_s = rate;
+                p.thermal_micro_erg_cm3_s += change;
+                p.w_dt_erg_per_h_s += change / nh;
+                p.temperature_dt_k_s += 2. * change / (3. * c.kb_erg_k
+                                          * (nh + FHE * nh + eos.electron_density_cm3));
+            }
             let mut spec = None;
             if let Some(f) = &ff_snapshot {
                 let [x, y, z] = mg.fractions;
@@ -290,6 +331,11 @@ impl Model {
         let chem = gas(x)?;
         let g = cv(chem.adiabatic_to(mid.a, to))?;
         let mut l = old.l;
+        #[cfg(feature = "vig-imex")]
+        if let Some((rate, _)) = compton {
+            l.previous_compton_erg_per_h_s = rate;
+            l.previous_interval_s = dt;
+        }
         let events = p.photo_events_cm3_s.map(|e| e * dt / nh);
         let absorbed = sum(events);
         let eu = p.photo_input_erg_cm3_s * dt / (nh * c.ev_erg);

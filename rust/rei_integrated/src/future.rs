@@ -64,6 +64,10 @@ pub fn seed(plus: bool) -> Result<(State, Vec<Packet>)> {
         absorbed_u: scalar(s, "absorbed_u")?,
         old_abs: scalar(s, "old_abs")?,
         new_abs: scalar(s, "new_abs")?,
+        #[cfg(feature = "vig-imex")]
+        previous_interval_s: 0.,
+        #[cfg(feature = "vig-imex")]
+        previous_compton_erg_per_h_s: 0.,
     };
     let st = State {
         p: Point {
