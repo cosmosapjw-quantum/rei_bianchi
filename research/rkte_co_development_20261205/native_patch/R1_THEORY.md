@@ -7,3 +7,7 @@ Read the Dec 5 coordinated native PLAN-NEXT, dossier XV and node REI.R1 at 97034
 ## R2 · Map the donor terms to native energy per H
 
 The native unknowns are three species fractions and gas energy in eV per H. The provider's Compton exchange is erg cm^-3 s^-1. Divide by proper H density for the AB history, multiply by dt/ev_erg for an energy increment. Geometry enters through the native directional optical slabs and proper interval. The VigilODE 27840896398b03efe64ba6f3da196741b3421047 contribution is pivoted LU and normalized residual in rei_vigilode.patch. The newer VigilODE frontend Auto methodology motivates an optional defect-based split/full policy. SymBoltz (arXiv:2509.24740, §2.2) motivates keeping the supplied equations; its FLRW optical history is a separate model.
+
+## R3 · Define the bandwise receiver problem
+
+Fix one ray and its old-time energy map E=d0 q, d0>0. Positive photon counting measures μ,ν on a finite cell are partitioned into the native threshold intervals. Require equal mass N_I and first energy moment U_I in every occupied band. Endpoint ownership follows the code's left-closed right-open bands; diagnose the uppermost endpoint separately. R(E) is the per-photon receiver kernel on each closed one-sided piece, C² there, with K_I=sup|R''|. ΔΓ=∫R d(μ−ν). Keep the physical normalization outside R consistent on both sides. The theorem also applies to one-sided limits at jumps with the chosen assignment.
