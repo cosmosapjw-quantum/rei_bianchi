@@ -15,3 +15,7 @@ Fix one ray and its old-time energy map E=d0 q, d0>0. Positive photon counting m
 ## R4 · Compare representations at an ionization edge
 
 Across a jump, pooled number and energy give no bound tending quadratically to zero with cell width. Put μ=(δ_{b−ε}+δ_{b+ε})/2 and ν=δ_b, set R=1[E≥b]. Then (N,U)=(1,b) for both; receiver difference is −1/2 for every ε>0. A separate affine approximation within each edge-resolved interval restores first-order cancellation locally. This distinguishes spectral remap choice from temporal method switching.
+
+## R5 · Derive the conditional receiver bound
+
+For each nonempty band let m=U/N and V_μ=∫(E−m)²dμ, V_ν defined likewise. Taylor's integral remainder yields |R(E)−R(m)−R'(m)(E−m)|≤K(E−m)²/2. The constant and linear integrals cancel exactly for μ−ν. Hence |ΔΓ|≤Σ_I K_I(V_μ,I+V_ν,I)/2. If the common support lies in [l,h], integrating (E−l)(h−E)≥0 gives V≤N(h−m)(m−l). This gives the computable upper bound Σ_I K_I N_I(h_I−m_I)(m_I−l_I). In q coordinates the curvature gains d0², exactly matching the energy variance scaling.
