@@ -31,3 +31,7 @@ The linear extrapolant through previous accepted start rates c_{n-1},c_n evaluat
 ## R8 · Set the uptake and science decision
 
 Adopt threshold mode 8 and original fixed IMEX as explicit numerical options subject to exact smoke and native regressions. Default receiver mode 1 remains its previous operator. The optional adaptive split/implicit path uses only local defect/solver failure for the decision and never selects spectral physics by epoch. The thermal output hook is deferred as a separate diagnostic, and H II Gaunt replacement stays a distinct opt-in research closure, since it changes the physical RHS. The receiver bound is a derived conditional estimate; the project has supplied neither a certified supremum for every Verner band/angle nor a coupled evolution stability constant.
+
+## R9 · Bind AX signed clocks and implementation checks
+
+Compute D_hi(a,t)=y_PLUS−y_ZERO on original monotone PCHIP clocks using the pinned 611 target samples separately on each clock. Compute mask |D_hi|≥floor(field,clock); equality at relative error 0.1 fails. Use seven native coordinates, native positivity, strictly increasing clocks, photon/thermal ledger checks and maxRoot. Audit the archived full grid against raw histories if available. Fresh matched cases use the same native driver and finer reference; single isotropic smoke is only replay. Compare mode-1 output before/after, mode-8 endpoint/fallback behavior, gated IMEX/midpoint on unchanged radiation model. Store raw inputs, environment, hashes, actual exits, tolerances and tests.
