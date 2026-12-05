@@ -109,6 +109,13 @@ fn remap_by_threshold(
     d0: f64,
 ) -> Result<usize> {
     let mut fallbacks = 0;
+    // Positive stock must have an owner before moments can be remapped.
+    for &(node, _, count) in previous {
+        let e = d0 * node;
+        if !count.is_finite() || count < 0. || (count > 0. && !(e >= CUT[0] && e < CUT[3])) {
+            return Err("invalid or unowned prior threshold stock".into());
+        }
+    }
     for band in CUT.windows(2) {
         let within = |node: f64| {
             let energy = node * d0;
@@ -144,8 +151,19 @@ fn remap_by_threshold(
                 if !center.is_finite() || !(lo..=hi).contains(&center) {
                     return Err(format!("invalid opacity-band mean {center:e}"));
                 }
-                q.push((center, 0.));
-                vals.push(mass);
+                if within(center) {
+                    q.push((center, 0.));
+                    vals.push(mass);
+                } else {
+                    // A rounded band mean may fall on the next threshold.
+                    // Retain original carriers in the old band in that case.
+                    for &(node, _, count) in previous {
+                        if count > 0. && within(node) {
+                            q.push((node, 0.));
+                            vals.push(count);
+                        }
+                    }
+                }
                 fallbacks += 1;
             }
         }
@@ -702,6 +720,30 @@ pub fn run(
 #[cfg(test)]
 mod threshold_class_tests {
     use super::*;
+
+    #[test]
+    fn endpoint_ownership_and_point_carrier() {
+        let mut nodes = vec![];
+        let mut vals = vec![];
+        let top = CUT[3];
+        assert!(remap_by_threshold(&mut nodes,&mut vals,&[],&[(top, 0., 1.)],
+                                   top-1.,top,1.).is_err());
+        let edge = CUT[1];
+        let left = f64::from_bits(edge.to_bits()-1);
+        let old = [(left,0.,1.),(edge,0.,1.)];
+        let n = remap_by_threshold(&mut nodes,&mut vals,&[],&old,
+                                   edge-1.,edge+1.,1.).unwrap();
+        assert_eq!(n,2);
+        assert_eq!(nodes,vec![(left,0.),(edge,0.)]);
+        assert_eq!(vals,vec![1.,1.]);
+        let left2=f64::from_bits(edge.to_bits()-2);
+        let band_old=[(left,0.,5.),(left2,0.,1.)];
+        nodes.clear(); vals.clear();
+        let n=remap_by_threshold(&mut nodes,&mut vals,&[],&band_old,edge-1.,edge+1.,1.).unwrap();
+        assert_eq!(n,1);
+        assert!(nodes.iter().all(|p| p.0 < edge));
+        assert_eq!(vals.iter().sum::<f64>(),6.);
+    }
 
     #[test]
     fn class_number_and_moment_survive_an_edge_remap() {

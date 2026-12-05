@@ -610,3 +610,41 @@ impl Model {
         Ok(())
     }
 }
+
+#[cfg(all(feature = "vig-auto", test))]
+mod poly_tests {
+    use super::*;
+    #[test]
+    fn local_slope_growth_and_energy_defect() {
+        assert!(vig_imex::eligible_compton_split(0.1, 0.1, -1.));
+        assert!(!vig_imex::eligible_compton_split(10., 10., -1.));
+        assert!(!vig_imex::eligible_compton_split(0.1, 0.02, -1.));
+        assert!(!vig_imex::eligible_compton_split(1., 0., f64::NAN));
+        assert!(vig_imex::within_compton_defect(1e-11, 1., 1.));
+        assert!(!vig_imex::within_compton_defect(1e-5, 1., 1.));
+    }
+
+    #[test]
+    fn full_retry_uses_the_same_old_state() {
+        let m = Model::new(Case{shear:0.01,same_h:false}, 256, 8, 32).unwrap();
+        let mut old=m.initial_state().unwrap();
+        let to=old.p.a*1.0001;
+        let end=m.next(old.p,to).unwrap();
+        let mid=m.next(old.p,(old.p.a*to).sqrt()).unwrap();
+        // Force the guard by presenting a valid previous interval with large step growth.
+        old.l.previous_interval_s=(end.t-old.p.t)/4.;
+        let seed=old.clone();
+        let a=m.step(&old,to,1).unwrap();
+        assert!(a.used_full_retry);
+        let slabs=[Slab::new(&m,old.p,end,mid).unwrap()];
+        let mut calls=0;
+        let direct=m.solve_interval(&old,mid,end,&slabs,|p,n|m.inventory(p,n),None,
+                                    false,&mut calls).unwrap();
+        assert_eq!(a.state.gas.w_erg_per_h.to_bits(),direct.state.gas.w_erg_per_h.to_bits());
+        assert_eq!(a.state.gas.fractions,direct.state.gas.fractions);
+        assert_eq!(a.state.n,direct.state.n);
+        assert_eq!(a.state.l.previous_interval_s,0.);
+        assert_eq!(old.n,seed.n);
+        assert_eq!(old.l.previous_interval_s,seed.l.previous_interval_s);
+    }
+}
