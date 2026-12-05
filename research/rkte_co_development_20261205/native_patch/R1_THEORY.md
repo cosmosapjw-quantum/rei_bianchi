@@ -23,3 +23,7 @@ For each nonempty band let m=U/N and V_μ=∫(E−m)²dμ, V_ν defined likewise
 ## R6 · Check the inequality independently and sharply
 
 Take μ=(δ₁+δ₃)/2, ν=δ₂, R=E². Rational arithmetic gives N=1,m=2,V_μ=1,V_ν=0. Receiver difference 1 equals K(V_μ+V_ν)/2. For affine R the difference vanishes exactly. Scaling E↦sE and R↦R(E/s) yields inverse-square curvature and square variance, leaving the receiver bound invariant. Bernstein-type moment inequality here follows directly from a nonnegative polynomial; no smoothness across thresholds is assumed.
+
+## R7 · Derive the temporal discrimination test
+
+The linear extrapolant through previous accepted start rates c_{n-1},c_n evaluated at midpoint gives c*=c_n+h_n(c_n−c_{n-1})/(2h_{n-1}). For smooth c the extrapolation error is bounded by (h_n/2)(h_n/2+h_{n-1}) sup|c''|/2. A restart with no valid history uses the archive's one-sample starter. To test an IMEX candidate x*, substitute native Compton evaluated at its actual midpoint. The thermal full-midpoint defect in eV/H is h(c*−c_mid)/ev_erg. Other residual entries use identical physics. A small normalized residual certifies this discrete equation defect only, with no inferred global state/observable bound absent stability. Reject a bad trial from immutable old state and solve the full native midpoint equations.
