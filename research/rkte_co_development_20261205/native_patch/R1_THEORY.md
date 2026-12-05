@@ -11,3 +11,7 @@ The native unknowns are three species fractions and gas energy in eV per H. The 
 ## R3 · Define the bandwise receiver problem
 
 Fix one ray and its old-time energy map E=d0 q, d0>0. Positive photon counting measures μ,ν on a finite cell are partitioned into the native threshold intervals. Require equal mass N_I and first energy moment U_I in every occupied band. Endpoint ownership follows the code's left-closed right-open bands; diagnose the uppermost endpoint separately. R(E) is the per-photon receiver kernel on each closed one-sided piece, C² there, with K_I=sup|R''|. ΔΓ=∫R d(μ−ν). Keep the physical normalization outside R consistent on both sides. The theorem also applies to one-sided limits at jumps with the chosen assignment.
+
+## R4 · Compare representations at an ionization edge
+
+Across a jump, pooled number and energy give no bound tending quadratically to zero with cell width. Put μ=(δ_{b−ε}+δ_{b+ε})/2 and ν=δ_b, set R=1[E≥b]. Then (N,U)=(1,b) for both; receiver difference is −1/2 for every ε>0. A separate affine approximation within each edge-resolved interval restores first-order cancellation locally. This distinguishes spectral remap choice from temporal method switching.
