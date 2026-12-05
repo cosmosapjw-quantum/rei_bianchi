@@ -35,3 +35,7 @@ Adopt threshold mode 8 and original fixed IMEX as explicit numerical options sub
 ## R9 · Bind AX signed clocks and implementation checks
 
 Compute D_hi(a,t)=y_PLUS−y_ZERO on original monotone PCHIP clocks using the pinned 611 target samples separately on each clock. Compute mask |D_hi|≥floor(field,clock); equality at relative error 0.1 fails. Use seven native coordinates, native positivity, strictly increasing clocks, photon/thermal ledger checks and maxRoot. Audit the archived full grid against raw histories if available. Fresh matched cases use the same native driver and finer reference; single isotropic smoke is only replay. Compare mode-1 output before/after, mode-8 endpoint/fallback behavior, gated IMEX/midpoint on unchanged radiation model. Store raw inputs, environment, hashes, actual exits, tolerances and tests.
+
+## R10 · Freeze the theory and coding boundary
+
+R1–R10 establish an independent edgewise rate-error theorem, the native numerical contract and an actual local decision observable for Compton splitting. Original AX admission, independent geometry coverage and a coupled stiff-error certificate remain owner obligations. Next execute the pinned publication smoke in a fresh directory, separately land the threshold patch and the licensed IMEX patch, optionally integrate guarded implicit retry, then measure componentwise signed responses from matched trajectories with source-specific floors. Use bounded run receipts; preserve cold-start and archive identities.
