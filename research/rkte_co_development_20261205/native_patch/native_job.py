@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 
 PIN = "50fa4aeeb506692ce072573abf54fd3b28141fc1"
@@ -64,18 +63,22 @@ def fresh(job, method, raw, levels, reference=None):
             job.compare(f"{method}/fixed_vs_guarded_{n}", states[n], fixed)
 
 
-def archive(job, source):
+def archive(job, source, replay=False, export_samples=False):
     source = Path(source)
-    vig = source / "vigilode_imex_stratified"
-    edge = source / "threshold_upgrade"
+    vig = source if replay else source / "vigilode_imex_stratified"
+    edge = source / ("threshold" if replay else "threshold_upgrade")
+    original = source/"baseline" if replay else edge/"baseline"
     def value(folder, name, n, nt, carriers=False):
         return job.pair(name, {c: folder/f"{c}_{n}.csv" for c in ("ZERO","PLUS")},
                         nt, carriers=carriers)
     states = {}
-    for method, folder in (("baseline", edge/"baseline"),("threshold", edge),("imex", vig/"campaign")):
+    for method, folder in (("baseline", original),("threshold", edge),("imex", vig/"campaign")):
         grids = (512,1024,2048) if method=="imex" else (512,1024,2048,4096)
         for n in grids:
             states[method,n,16384] = value(folder,f"{method}/{n}/16384",n,16384,method=="baseline")
+        if export_samples and method != "imex":
+            for n in grids:
+                job.data.setdefault("exports",{})[f"{method}/{n}"] = states[method,n,16384]
         for lo,hi in zip(grids,grids[1:]):
             key = f"ax11/spectral_{lo}_{hi}" if method=="imex" else f"{method}/{lo}_{hi}"
             job.compare(key, states[method,lo,16384], states[method,hi,16384])

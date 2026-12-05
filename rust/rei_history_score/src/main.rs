@@ -30,6 +30,8 @@ struct Job {
     floor_source: PathBuf,
     histories: BTreeMap<String, HistorySpec>,
     comparisons: BTreeMap<String, Comparison>,
+    #[serde(default)]
+    exports: BTreeMap<String, Vec<String>>,
 }
 #[derive(Deserialize)]
 struct HistorySpec {
@@ -112,7 +114,7 @@ fn history(spec: &HistorySpec, query: &[Vec<f64>; 2]) -> Result<History> {
         csv.headers()?,
         [
             "a", "time_s", "xHII", "xHeII", "xHeIII", "xe", "T", "sourceN", "sourceU", "Nres",
-            "Ures", "photUres", "maxRoot", "fallback", "rhs",
+            "Ures", "photUres", "maxRoot", "fallback", "rhs", "remaps",
         ],
     )?;
     let mut axes: [Vec<f64>; 2] = std::array::from_fn(|_| Vec::with_capacity(spec.steps + 1));
@@ -126,6 +128,7 @@ fn history(spec: &HistorySpec, query: &[Vec<f64>; 2]) -> Result<History> {
     let mut root = 0_f64;
     let mut fallback = 0_f64;
     let mut rhs = 0.;
+    let mut remaps = 0.;
     let mut tmin = f64::INFINITY;
     let mut tmax = 0_f64;
     let mut row = StringRecord::new();
@@ -137,7 +140,8 @@ fn history(spec: &HistorySpec, query: &[Vec<f64>; 2]) -> Result<History> {
                 return Err("nonfinite native history".into());
             }
         }
-        let [a, t, h, y, z, xe, temp, sn, su, nr, ur, pr, r, fb, nrhs] = cols.map(|k| numbers[k]);
+        let [a, t, h, y, z, xe, temp, sn, su, nr, ur, pr, r, fb, nrhs, nremap] =
+            cols.map(|k| numbers[k]);
         if !(0.0..=1.0).contains(&h) || y < 0. || z < 0. || y + z > 1. + 1e-13 || temp <= 0. {
             return Err("invalid gas state".into());
         }
@@ -162,6 +166,7 @@ fn history(spec: &HistorySpec, query: &[Vec<f64>; 2]) -> Result<History> {
         root = root.max(r);
         fallback = fallback.max(fb);
         rhs = nrhs;
+        remaps = nremap;
         tmin = tmin.min(temp);
         tmax = tmax.max(temp);
     }
@@ -190,7 +195,7 @@ fn history(spec: &HistorySpec, query: &[Vec<f64>; 2]) -> Result<History> {
         samples,
         source,
         check: json!({"ledgers":{"Nres":ledger[0],"Ures":ledger[1],"photUres":ledger[2]},
-        "root_linf":root,"fallback":fallback,"newton_rhs":rhs,"steps":spec.steps,"T_range_K":[tmin,tmax]}),
+        "root_linf":root,"fallback":fallback as u64,"newton_rhs":rhs as u64,"remaps":remaps as u64,"steps":spec.steps,"T_range_K":[tmin,tmax]}),
     })
 }
 // One state, one directed difference, or a difference of signed responses.
@@ -280,10 +285,17 @@ fn score(job: &Job, threads: usize, lanes: bool) -> Result<Value> {
             })
             .collect()
     });
-    Ok(
-        json!({"fields":FIELDS,"floors":{"fixed_a":floor[0],"fixed_t":floor[1]},"checks":checks,
-        "comparisons":results.into_iter().collect::<Result<BTreeMap<_,_>>>()?}),
-    )
+    let mut output = json!({"fields":FIELDS,"floors":{"fixed_a":floor[0],"fixed_t":floor[1]},"checks":checks,
+        "comparisons":results.into_iter().collect::<Result<BTreeMap<_,_>>>()?});
+    if !job.exports.is_empty() {
+        output["coordinates"] = json!({"fixed_a":query[0],"fixed_t":query[1]});
+        for (label, ids) in &job.exports {
+            for c in 0..2 {
+                output["samples"][label][CLOCKS[c]] = json!(signal(ids, &all, c)?);
+            }
+        }
+    }
+    Ok(output)
 }
 fn main() -> Result<()> {
     let a: Vec<_> = env::args().collect();

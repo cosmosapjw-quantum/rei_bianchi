@@ -57,12 +57,17 @@ def main():
                 jobs.append(("imex",n,16*n,geom,8,scenario,root/"ax12"/f"{scenario}_{geom}_{n}_{16*n}.csv"))
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         list(pool.map(simulate,jobs))
-    solver = HERE.parent/"solver"
-    for folder in ("baseline","threshold"):
-        subprocess.run([sys.executable,solver/"score.py","--repo",repo,"--data",root/folder,"--out",
-                        root/(folder+"_ladder.json"),"--levels","512","1024","2048","4096"],check=True)
-    subprocess.run([sys.executable,HERE/"compare_clocks.py",repo,root,root/"threshold",root/"full.json"],check=True)
-    subprocess.run([sys.executable,HERE/"score_ax12.py",repo,root/"ax12",root/"ax12_full.json","256","512","1024"],check=True)
+    # History production remains native. Rust fits and evaluates both clocks,
+    # scores signed coordinates, and calculates all exported response arrays.
+    interface = repo / "research/rkte_co_development_20261205/native_patch"
+    sys.path.insert(0,str(interface))
+    from native_job import Job, archive, executable
+    from replay_exports import legacy_outputs
+    job=Job(repo,root/"score")
+    archive(job,root,replay=True,export_samples=True)
+    native=root/"score/native_results.json"
+    subprocess.run([executable(repo),job.write(),native,str(args.workers),"auto"],check=True)
+    legacy_outputs(job.data,json.loads(native.read_text()),root)
 
 
 if __name__=="__main__":
