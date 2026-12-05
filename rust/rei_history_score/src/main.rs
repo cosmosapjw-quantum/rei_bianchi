@@ -188,7 +188,7 @@ fn history(spec: &HistorySpec, query: &[Vec<f64>; 2]) -> Result<History> {
         let idx = pchip::cells(&axes[c], &query[c])?;
         samples[c].reserve(7 * idx.len());
         for field in &fields {
-            samples[c].extend(pchip::sample(&axes[c], field, &query[c], &idx));
+            samples[c].extend(pchip::sample(&axes[c], field, &query[c], &idx)?);
         }
     }
     Ok(History {
@@ -207,17 +207,21 @@ fn signal(ids: &[String], all: &BTreeMap<&str, History>, clock: usize) -> Result
             .ok_or_else(|| format!("unknown history {id}"))?
             .samples[clock])
     };
-    match ids {
-        [a] => Ok(read(a)?.to_vec()),
-        [a, b] => Ok(read(a)?.iter().zip(read(b)?).map(|(x, y)| x - y).collect()),
-        [a, b, c, d] => Ok(read(a)?
+    let signal: Vec<f64> = match ids {
+        [a] => read(a)?.to_vec(),
+        [a, b] => read(a)?.iter().zip(read(b)?).map(|(x, y)| x - y).collect(),
+        [a, b, c, d] => read(a)?
             .iter()
             .zip(read(b)?)
             .zip(read(c)?.iter().zip(read(d)?))
             .map(|((x, y), (z, w))| (x - y) - (z - w))
-            .collect()),
-        _ => Err("a signal requires one, two, or four histories".into()),
+            .collect(),
+        _ => return Err("a signal requires one, two, or four histories".into()),
+    };
+    if signal.iter().any(|v| !v.is_finite()) {
+        return Err("nonfinite signed native response".into());
     }
+    Ok(signal)
 }
 fn score(job: &Job, threads: usize, lanes: bool) -> Result<Value> {
     if threads == 0 || threads > 32 {
@@ -278,7 +282,7 @@ fn score(job: &Job, threads: usize, lanes: bool) -> Result<Value> {
                     let hi = signal(&p.high, &all, c)?;
                     out.insert(
                         CLOCKS[c].to_string(),
-                        metric::agreement(&lo, &hi, &floor[c], lanes),
+                        metric::agreement(&lo, &hi, &floor[c], lanes)?,
                     );
                 }
                 Ok((id.as_str(), Value::Object(out)))
@@ -320,4 +324,25 @@ fn main() -> Result<()> {
         begin.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finite_histories_with_overflowing_signed_response_fail() {
+        let h = |x| History {
+            samples: [vec![x], vec![x]],
+            source: vec![],
+            check: Value::Null,
+        };
+        let all = BTreeMap::from([
+            ("a", h(1e308)),
+            ("b", h(-1e308)),
+            ("c", h(-1e308)),
+            ("d", h(0.)),
+        ]);
+        assert!(signal(&["a".into(), "b".into()], &all, 0).is_err());
+        assert!(signal(&["a".into(), "d".into(), "c".into(), "d".into()], &all, 0).is_err());
+    }
 }

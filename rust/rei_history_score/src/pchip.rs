@@ -67,7 +67,7 @@ pub fn cells(axis: &[f64], query: &[f64]) -> Result<Vec<usize>, String> {
         .collect())
 }
 
-pub fn sample(x: &[f64], y: &[f64], q: &[f64], idx: &[usize]) -> Vec<f64> {
+pub fn sample(x: &[f64], y: &[f64], q: &[f64], idx: &[usize]) -> Result<Vec<f64>, &'static str> {
     q.iter()
         .zip(idx)
         .map(|(&at, &i)| {
@@ -81,7 +81,12 @@ pub fn sample(x: &[f64], y: &[f64], q: &[f64], idx: &[usize]) -> Vec<f64> {
             let b = (m - left) / h - t;
             let d2 = dx * dx;
             // Match ascending-power summation of scipy.interpolate.PPoly.
-            ((y[i] + left * dx) + b * d2) + a * (d2 * dx)
+            let sample = ((y[i] + left * dx) + b * d2) + a * (d2 * dx);
+            if sample.is_finite() {
+                Ok(sample)
+            } else {
+                Err("nonfinite interpolated native field")
+            }
         })
         .collect()
 }
@@ -90,18 +95,23 @@ pub fn sample(x: &[f64], y: &[f64], q: &[f64], idx: &[usize]) -> Vec<f64> {
 mod tests {
     use super::*;
     #[test]
+    fn finite_nodes_with_overflowing_interpolation_fail() {
+        let axis = [0., 1., 2.];
+        assert!(sample(&axis, &[1e308, -1e308, 1e308], &[0.5], &[0]).is_err());
+    }
+    #[test]
     fn linear_endpoint_plateau_and_turning_point() {
         let x = [0., 1., 2., 4.];
         let q = [0., 0.25, 1., 1.25, 4.];
         let i = cells(&x, &q).unwrap();
         assert_eq!(
-            sample(&x, &[2., 5., 8., 14.], &q, &i),
+            sample(&x, &[2., 5., 8., 14.], &q, &i).unwrap(),
             [2., 2.75, 5., 5.75, 14.]
         );
         let y = [0., 2., 2., 0.];
         assert_eq!(derivative(&x, &y, 1), 0.);
         assert_eq!(derivative(&x, &y, 2), 0.);
-        assert_eq!(sample(&x, &y, &q, &i)[3], 2.);
+        assert_eq!(sample(&x, &y, &q, &i).unwrap()[3], 2.);
         assert!(cells(&x, &[-0.1]).is_err());
         assert!(cells(&x, &[1.0, 0.5]).is_err());
     }
