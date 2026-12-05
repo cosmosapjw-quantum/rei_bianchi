@@ -75,6 +75,8 @@ pub struct Step {
     pub state: State,
     pub norm: f64,
     pub rhs: usize,
+    #[cfg(feature = "vig-auto")]
+    pub used_full_retry: bool,
     pub source_err: f64,
     pub source_tilt: f64,
     pub crossings: usize,
@@ -207,6 +209,33 @@ impl Model {
     where
         F: Fn(Point, &[f64]) -> [f64; 2],
     {
+        let mut calls = 0;
+        #[cfg(feature = "vig-auto")]
+        if ff.is_none() {
+            if let Ok(trial) = self.solve_interval(old, mid, end, slabs, &inventory, None, true, &mut calls) {
+                return Ok(trial);
+            }
+            // Both gas and photons are reconstructed from the last accepted state.
+            let mut full = self.solve_interval(old, mid, end, slabs, inventory, None, false, &mut calls)?;
+            full.used_full_retry = true;
+            return Ok(full);
+        }
+        self.solve_interval(old, mid, end, slabs, inventory, ff, true, &mut calls)
+    }
+    fn solve_interval<F>(
+        &self,
+        old: &State,
+        mid: Point,
+        end: Point,
+        slabs: &[Slab],
+        inventory: F,
+        ff: Option<&mut FfState>,
+        _permit_split: bool,
+        rhs_count: &mut usize,
+    ) -> Result<Step>
+    where
+        F: Fn(Point, &[f64]) -> [f64; 2],
+    {
         let ff_snapshot = ff.as_deref().cloned();
         let to = end.a;
         let dt = end.t - old.p.t;
@@ -225,25 +254,37 @@ impl Model {
         // coordinate w per H. Forward Euler starts the two-step method.
         // With spectral free-free enabled keep the existing native split.
         #[cfg(feature = "vig-imex")]
-        let compton = if ff_snapshot.is_none() {
+        let compton = if ff_snapshot.is_none() && _permit_split {
             let nold = self.nh0 / old.p.a.powi(3);
             let old_rhs = cv(AxbiProvider.point(&old.gas, nold, FHE*nold, 0.,
                                                2.7255/old.p.a, Default::default()))?.rhs;
             let start = old_rhs.cmb_to_gas_erg_cm3_s / nold;
+            #[cfg(feature = "vig-auto")]
+            {
+                // Local Compton Jacobian in energy per H at fixed species and density.
+                let mut shifted = old.gas;
+                shifted.w_erg_per_h *= 1.01;
+                let shifted_rhs = cv(AxbiProvider.point(&shifted, nold, FHE*nold, 0.,
+                                            2.7255/old.p.a, Default::default()))?.rhs;
+                let slope = (shifted_rhs.cmb_to_gas_erg_cm3_s / nold - start)
+                                 / (shifted.w_erg_per_h - old.gas.w_erg_per_h);
+                if !vig_imex::eligible_compton_split(dt, old.l.previous_interval_s, slope) {
+                    return Err("Compton split stiffness or step-ratio guard".into());
+                }
+            }
             let midrate = if old.l.previous_interval_s > 0. {
                 start + 0.5 * dt / old.l.previous_interval_s
                       * (start - old.l.previous_compton_erg_per_h_s)
             } else { start };
             Some((start, midrate))
         } else { None };
-        let mut rhs_count = 0usize;
         let mut eval = |x: [f64; 4]| -> Result<(
             [f64; 4],
             Radiation,
             IgmPointRhs,
             Option<(SpectralFf, Exchange, f64)>,
         )> {
-            rhs_count += 1;
+            *rhs_count += 1;
             gas(x)?;
             let mg = gas(std::array::from_fn(|k| 0.5 * (x0[k] + x[k])))?;
             let r = evaluate(&old.n, slabs, mg.fractions, dt, chi)?;
@@ -328,6 +369,23 @@ impl Model {
         }
         let (x, r, p, norm, spec) =
             accepted.ok_or_else(|| format!("coupled Newton at a={}", old.p.a))?;
+        #[cfg(feature = "vig-auto")]
+        if let Some((_, predicted)) = compton {
+            let state_mid = gas(std::array::from_fn(|i| 0.5 * (x0[i] + x[i])))?;
+            let native = cv(AxbiProvider.point(&state_mid, nh, FHE * nh, 0., 2.7255/mid.a,
+                                               r.photo()))?.rhs;
+            let exact = native.cmb_to_gas_erg_cm3_s / nh;
+            let defect_ev = dt * (predicted - exact) / c.ev_erg;
+            let mut full_residual = std::array::from_fn(|i| x[i] - x0[i]);
+            for i in 0..3 {
+                full_residual[i] -= dt * native.fraction_dt[i];
+            }
+            full_residual[3] -= dt * native.w_dt_erg_per_h_s / c.ev_erg;
+            if !vig_imex::within_compton_defect(defect_ev, x0[3], x[3]) ||
+                crate::evolution::norm(full_residual, x0, x) > 1e-8 {
+                return Err("Compton split midpoint residual".into());
+            }
+        }
         let chem = gas(x)?;
         let g = cv(chem.adiabatic_to(mid.a, to))?;
         let mut l = old.l;
@@ -335,6 +393,11 @@ impl Model {
         if let Some((rate, _)) = compton {
             l.previous_compton_erg_per_h_s = rate;
             l.previous_interval_s = dt;
+        } else {
+            // A rejected split, spectral exchange, or a restored snapshot must
+            // not reuse a rate at an older, nonconsecutive time.
+            l.previous_interval_s = 0.;
+            l.previous_compton_erg_per_h_s = 0.;
         }
         let events = p.photo_events_cm3_s.map(|e| e * dt / nh);
         let absorbed = sum(events);
@@ -410,7 +473,9 @@ impl Model {
                 tau,
             },
             norm,
-            rhs: rhs_count,
+            rhs: *rhs_count,
+            #[cfg(feature = "vig-auto")]
+            used_full_retry: false,
             source_err,
             source_tilt,
             crossings,

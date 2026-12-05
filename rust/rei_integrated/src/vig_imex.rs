@@ -105,3 +105,17 @@ pub fn solve4(a: [[f64; 4]; 4], mut b: [f64; 4]) -> crate::Result<[f64; 4]> {
     lu_solve_in_place(&matrix, 4, &pivots, &row_end, &l_start, &mut b);
     Ok(b)
 }
+
+/// A conservative local guard for the explicit Compton contribution only.
+/// The coupled gas and radiation retain their native implicit equations.
+#[cfg(feature = "vig-auto")]
+pub fn eligible_compton_split(dt: f64, previous_dt: f64, slope: f64) -> bool {
+    dt.is_finite() && dt > 0. && slope.is_finite() && dt*slope.abs() <= 0.5
+        && (previous_dt == 0. || (previous_dt > 0. && dt <= 2.*previous_dt))
+}
+
+#[cfg(feature = "vig-auto")]
+pub fn within_compton_defect(defect_ev: f64, before_ev: f64, after_ev: f64) -> bool {
+    let scale = before_ev.abs().max(after_ev.abs()).max(1e-6);
+    defect_ev.is_finite() && defect_ev.abs() <= 1e-8 * scale
+}

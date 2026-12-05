@@ -558,6 +558,8 @@ pub fn evolve_on_clock(
     s.mode = mode;
     let initial = w(s.state.gas)? + binding(s.state.gas);
     let (mut rhs, mut cross) = (0usize, 0usize);
+    #[cfg(feature = "vig-auto")]
+    let mut full_retries = 0usize;
     let mut maxroot = 0_f64;
     let mut maxsource = 0_f64;
     let mut maxmemory = 0_f64;
@@ -604,6 +606,8 @@ pub fn evolve_on_clock(
             let r = s
                 .advance_peer(m, peer.as_ref(), a, nslab, order)
                 .map_err(|e| format!("cell step {i}: {e}"))?;
+            #[cfg(feature = "vig-auto")]
+            { full_retries += usize::from(r.used_full_retry); }
             rhs += r.rhs;
             cross += r.crossings;
             maxroot = maxroot.max(r.norm);
@@ -678,6 +682,9 @@ pub fn evolve_on_clock(
             );
         }
     }
+    #[cfg(feature = "vig-auto")]
+    eprintln!("vig-auto intervals={} explicit={} implicit_retry={} residual_calls={}",
+              steps, steps-full_retries, full_retries, rhs);
     Ok(())
 }
 
